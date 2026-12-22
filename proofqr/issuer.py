@@ -13,6 +13,7 @@ CRED_LABEL = b"proofqr/credential/v1\0"
 LIST_LABEL = b"proofqr/revocations/v1\0"
 PERMIT_LABEL = b"proofqr/permit/v1\0"
 
+CLOCK_SLACK = 60  # seconds; offline phones and tills rarely agree exactly
 IST = timezone(timedelta(hours=5, minutes=30))  # birthdays start at midnight in India, not UTC
 
 

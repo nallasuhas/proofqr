@@ -8,7 +8,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 
 from .codec import dumps, pack, unpack
 from .holder import REQUEST_LABEL, proof_message
-from .issuer import CRED_LABEL, LIST_LABEL, digest
+from .issuer import CLOCK_SLACK, CRED_LABEL, LIST_LABEL, digest
 
 
 @dataclass
@@ -79,10 +79,12 @@ class Verifier:
         card = cbor2.loads(body)
 
         # 2. Is the card still valid? No fresh revocation list means no approval.
-        if not card["iat"] <= now < card["exp"]:
+        if not card["iat"] - CLOCK_SLACK <= now < card["exp"]:
             raise Rejected("credential expired or not yet valid")
         if self._revocations is None or now >= self._revocations["exp"]:
             raise Rejected("revocation list missing or out of date")
+        if now < self._revocations["iat"] - CLOCK_SLACK:  # the signed list proves it is later
+            raise Rejected("shop clock is behind the newest revocation list")
         if card["id"] in self._revocations["revoked"]:
             raise Rejected("credential revoked")
 

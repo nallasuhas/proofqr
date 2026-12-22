@@ -6,7 +6,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
 from .codec import dumps, pack, unpack
-from .issuer import PERMIT_LABEL, Credential
+from .issuer import CLOCK_SLACK, PERMIT_LABEL, Credential
 
 PROOF_LABEL = b"proofqr/presentation/v1\0"
 REQUEST_LABEL = b"proofqr/request/v1\0"
@@ -42,7 +42,7 @@ class Wallet:
         # 1. Did the trusted issuer give this shop a permit, and is it still valid?
         self._issuer_key.verify(permit_sig, PERMIT_LABEL + permit_body)
         permit = cbor2.loads(permit_body)
-        if not permit["iat"] <= now < permit["exp"]:
+        if not permit["iat"] - CLOCK_SLACK <= now < permit["exp"]:
             raise ValueError("shop permit expired or not yet valid")
 
         # 2. Did that shop write this request? Copying its permit is not enough.

@@ -46,6 +46,7 @@ The structure follows the same idea as SD-JWT selective disclosure, in a compact
 | Use a cancelled ID | Signed revocation list |
 | Block revocation updates | An out-of-date list causes rejection |
 | Bring back an old revocation list | Lists are numbered, and the number can only go up |
+| Set the shop's clock back to accept an expired ID | The clock may not be earlier than the newest signed list |
 | Pretend to be a registered shop | The permit needs the issuer's signature, and the request needs the shop's key |
 | Ask for more than allowed | The wallet compares the request with the permit |
 | Ask for nothing, only to collect the ID number | The wallet refuses empty requests |
@@ -59,5 +60,6 @@ The structure follows the same idea as SD-JWT selective disclosure, in a compact
 - **Relay is still possible:** permits stop a shop from faking its name, but someone could show the holder a real request copied live from another shop. The holder must check that the name on screen matches where they are.
 - **Permits cannot be cancelled early:** they last 30 days here, so a misbehaving shop keeps its permit until it expires.
 - **Revocation is only as fresh as the cached list:** up to 24 hours here.
+- **Clocks are only partly checked:** differences up to 60 seconds are allowed. A shop that stops receiving new lists could still have its clock set back.
 - **Age claims are fixed at issue:** an ID issued just before an 18th birthday needs reissuing.
 - **Demo only:** keys live in memory, and all three roles run in one process.

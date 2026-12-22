@@ -192,6 +192,20 @@ def test_expired_credential_and_request_fail(world):
     assert result.reason == "credential expired or not yet valid"
 
 
+def test_slightly_slow_clocks_still_work(world):
+    _, wallet, shop = world
+    slow = NOW - 60
+    assert shop.verify(wallet.present(shop.request(["age_over_18"], slow), slow), slow).ok
+    assert "not yet valid" in refusal(wallet, shop.request(["age_over_18"], slow - 1), slow - 1)
+
+
+def test_shop_clock_cannot_go_back_before_its_newest_list(world):
+    issuer, wallet, shop = world
+    shop.load_revocations(*issuer.revocation_list(NOW + 40 * 86400))  # the ID has expired by now
+    result = shop.verify(wallet.present(shop.request(["age_over_18"], NOW), NOW), NOW)
+    assert result.reason == "shop clock is behind the newest revocation list"
+
+
 def test_swapped_disclosure_fails(world):
     _, wallet, shop = world
     code = wallet.present(shop.request(["age_over_18"], NOW), NOW)
