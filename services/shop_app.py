@@ -4,13 +4,14 @@ import time
 import cbor2
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from proofqr.verifier import Verifier
 
 from .common import STATIC, Ask, Code, ask_issuer, now, qr
+from .scanner import image_from, read_qr
 from .storage import Vault
 
 app = FastAPI(title="ProofQR shop")
@@ -73,6 +74,12 @@ def request(a: Ask):
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     return {"code": code, "qr": qr(code)}
+
+
+@app.post("/scan")
+def scan(image: bytes = Depends(image_from)):
+    """Turns one camera frame into text. The page then uses it exactly like pasted text."""
+    return {"code": read_qr(image)}
 
 
 @app.post("/verify")

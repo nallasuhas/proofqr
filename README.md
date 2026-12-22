@@ -37,9 +37,9 @@ python -m uvicorn services.shop_app:app --port 8003
 1. At the issuer (http://127.0.0.1:8001), create a wallet code and a shop code. Each works once, for 10 minutes.
 2. Enter them at the wallet (http://127.0.0.1:8002) and the shop (http://127.0.0.1:8003).
 3. **Stop the issuer with Ctrl+C.**
-4. Create a request at the shop, paste it into the wallet, approve it, and paste the proof back. It still verifies.
+4. Create a request at the shop, scan it with the wallet, approve it, and scan the proof at the shop. It still verifies.
 
-Copy and paste stands in for scanning the QR codes.
+**Scanning.** Each page can use the camera, a photo or pasted text. On one laptop, take a phone photo of the QR on the screen, then hold the phone up to the webcam. Pictures go only to the program that served the page, on the same computer, where OpenCV reads them. Browsers allow the camera only on `localhost`, `127.0.0.1` or HTTPS.
 
 **Single-use IDs.** The wallet collects 10 IDs at a time, each with its own key, number and salts, and uses each one once. Two shops comparing records find nothing in common. When they run out, the wallet refuses rather than reusing one. "Get fresh IDs" collects 10 more, signed for by a key that only the issuer ever sees.
 

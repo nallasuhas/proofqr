@@ -217,3 +217,29 @@ def test_only_the_enrolled_wallet_can_refill():
     assert refill(thief, now()) == 403
     assert refill(owner, now() - 120) == 403        # an old request, replayed
     assert refill(owner, now(), ["00" * 32]) == 403  # keys swapped after signing
+
+
+def test_scan_reads_a_tilted_blurry_photo_and_ignores_everything_else():
+    import cv2
+    import numpy as np
+    import segno
+    from fastapi.testclient import TestClient
+
+    from services import scanner, shop_app, wallet_app
+
+    text = "PQP1:" + "A1B2C3" * 114                      # as long as a real proof
+    code = np.array([list(row) for row in segno.make(text, error="l", micro=False).matrix_iter(scale=8, border=4)])
+    code = np.where(code > 0, 0, 255).astype(np.uint8)
+    side = code.shape[0]
+    corners = np.float32([[0, 0], [side, 0], [side, side], [0, side]])
+    tilted = np.float32([[330, 40], [945, 75], [915, 690], [360, 660]])
+    photo = cv2.warpPerspective(code, cv2.getPerspectiveTransform(corners, tilted), (1280, 720), borderValue=100)
+    photo = cv2.GaussianBlur(photo, (0, 0), 0.9)
+    jpeg = lambda pixels: cv2.imencode(".jpg", pixels)[1].tobytes()
+
+    for app in (shop_app.app, wallet_app.app):
+        scan = lambda data: TestClient(app).post("/scan", content=data, headers={"Content-Type": "image/jpeg"})
+        assert scan(jpeg(photo)).json() == {"code": text}
+        for useless in (jpeg(np.full((480, 640), 128, np.uint8)), b"not a picture", b""):
+            assert scan(useless).json() == {"code": None}
+        assert scan(b"x" * (scanner.MAX_IMAGE_BYTES + 1)).status_code == 413

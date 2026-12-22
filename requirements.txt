@@ -4,3 +4,4 @@ base45
 segno
 fastapi
 uvicorn
+opencv-python-headless

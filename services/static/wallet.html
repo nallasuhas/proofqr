@@ -15,7 +15,8 @@
   </section>
   <section>
     <h2>Answer a shop</h2>
-    <label>Shop's request code<textarea id="request" spellcheck="false"></textarea></label>
+    <div id="scan"></div>
+    <label>Or paste the shop's request code<textarea id="request" spellcheck="false"></textarea></label>
     <button id="read">Read request</button>
     <div id="consent" aria-live="polite"></div>
     <button id="approve" disabled>Approve and share</button>
@@ -65,6 +66,11 @@ onClick("approve", "consent", async () => {
   $("approve").disabled = true;
   showQr("proof", r, "Proof QR code");
   showCard(await call("/state"));
+});
+
+addScanner("scan", "PQR1:", code => {
+  $("request").value = code;
+  $("read").click();   // only reads it; sharing still needs "Approve and share"
 });
 
 call("/state").then(showCard);

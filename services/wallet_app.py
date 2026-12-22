@@ -2,7 +2,7 @@
 import threading
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -10,6 +10,7 @@ from proofqr.holder import Wallet
 from proofqr.issuer import Credential
 
 from .common import STATIC, Code, ask_issuer, now, qr, refill_message
+from .scanner import image_from, read_qr
 from .storage import Vault
 
 app = FastAPI(title="ProofQR wallet")
@@ -90,6 +91,12 @@ def refill():
                              keys=public, time=sent,
                              signature=account.sign(refill_message(sent, public)).hex())
         return keep(fresh, replies)
+
+
+@app.post("/scan")
+def scan(image: bytes = Depends(image_from)):
+    """Turns one camera frame into text. The page then uses it exactly like pasted text."""
+    return {"code": read_qr(image)}
 
 
 @app.post("/read")

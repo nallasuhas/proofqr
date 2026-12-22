@@ -21,7 +21,8 @@
   </section>
   <section>
     <h2>Check the answer</h2>
-    <label>Customer's proof code<textarea id="proof" spellcheck="false"></textarea></label>
+    <div id="scan"></div>
+    <label>Or paste the customer's proof code<textarea id="proof" spellcheck="false"></textarea></label>
     <button id="verify" disabled>Verify</button>
     <div id="result" aria-live="polite"></div>
   </section>
@@ -63,6 +64,11 @@ onClick("verify", "result", async () => {
   if (!r.ok) show("result", "Rejected: " + r.reason, "bad");
   else if (!r.satisfied) show("result", `Answer is NO for: ${names(no)}. The ID is genuine, but this requirement is not met.`, "bad");
   else show("result", `Verified in ${r.ms} ms. The shop learned: ${facts(r.claims)}`, "ok");
+});
+
+addScanner("scan", "PQP1:", code => {
+  $("proof").value = code;
+  $("verify").click();
 });
 
 call("/state").then(showStatus);
