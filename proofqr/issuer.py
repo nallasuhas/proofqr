@@ -17,6 +17,22 @@ CLOCK_SLACK = 60  # seconds; offline phones and tills rarely agree exactly
 IST = timezone(timedelta(hours=5, minutes=30))  # birthdays start at midnight in India, not UTC
 
 
+# The known "small order" Ed25519 points. With these as a public key, one fixed fake signature
+# can pass for any message, so whoever holds the ID file would not need a private key.
+WEAK_KEYS = {bytes.fromhex(h) for h in (
+    "00" * 32, "01" + "00" * 31,
+    "ec" + "ff" * 30 + "7f", "ed" + "ff" * 30 + "7f", "ee" + "ff" * 30 + "7f",
+    "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+    "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a")}
+
+
+def check_key(raw: bytes) -> None:
+    if not isinstance(raw, bytes) or len(raw) != 32:
+        raise ValueError("public key must be 32 bytes")
+    if raw[:31] + bytes([raw[31] & 0x7F]) in WEAK_KEYS:  # ignore the sign bit
+        raise ValueError("public key is known to be weak")
+
+
 def digest(disclosure) -> bytes:
     """Hash of [salt, name, value]. The salt stops guessing of small values like a birth date."""
     return hashlib.sha256(dumps(disclosure)).digest()
@@ -43,6 +59,7 @@ class Issuer:
 
     def issue(self, name: str, dob: date, state: str, holder_public: bytes, now: int,
               valid_for: int = 30 * 86400) -> Credential:
+        check_key(holder_public)
         today = datetime.fromtimestamp(now, IST).date()
         if dob > today:
             raise ValueError("date of birth is in the future")
@@ -61,6 +78,7 @@ class Issuer:
     def register(self, name: str, verifier_public: bytes, claims: list[str], now: int,
                  valid_for: int = 30 * 86400) -> tuple[bytes, bytes]:
         """A permit: this shop, holding this key, may ask for these claims and no others."""
+        check_key(verifier_public)
         body = dumps({"name": name, "key": verifier_public, "claims": sorted(claims),
                       "iat": now, "exp": now + valid_for})
         return body, self._key.sign(PERMIT_LABEL + body)

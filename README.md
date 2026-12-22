@@ -50,6 +50,7 @@ The structure follows the same idea as SD-JWT selective disclosure, in a compact
 | Pretend to be a registered shop | The permit needs the issuer's signature, and the request needs the shop's key |
 | Ask for more than allowed | The wallet compares the request with the permit |
 | Ask for nothing, only to collect the ID number | The wallet refuses empty requests |
+| Register a weak key that anyone can sign for | The issuer refuses the known weak keys |
 | Swap the request after the holder approves | The wallet answers only the exact request that was shown |
 | Guess hidden claims | A random 128-bit salt per claim |
 

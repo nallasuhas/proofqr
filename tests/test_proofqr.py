@@ -5,7 +5,7 @@ import pytest
 
 from proofqr.codec import dumps, pack, unpack
 from proofqr.holder import REQUEST_LABEL, Wallet
-from proofqr.issuer import Issuer, age_on
+from proofqr.issuer import WEAK_KEYS, Issuer, age_on
 from proofqr.verifier import Verifier
 
 NOW = int(datetime(2026, 12, 23, tzinfo=timezone.utc).timestamp())
@@ -317,6 +317,16 @@ def test_expired_permit_is_refused(world):
 def test_shop_without_permit_cannot_make_a_request(world):
     with pytest.raises(ValueError):
         Verifier("No Permit", world[0].public_key).request(["age_over_18"], NOW)
+
+
+def test_issuer_refuses_weak_and_junk_keys(world):
+    issuer = world[0]
+    flipped = [k[:31] + bytes([k[31] | 0x80]) for k in WEAK_KEYS]  # same points, sign bit set
+    for key in [*WEAK_KEYS, *flipped, b"junk", b"", None]:
+        with pytest.raises(ValueError):
+            issuer.issue("X", date(2000, 1, 1), "Goa", key, NOW)
+        with pytest.raises(ValueError):
+            issuer.register("X", key, ALL, NOW)
 
 
 def test_every_single_bit_flip_in_a_request_is_refused(world):
