@@ -165,6 +165,37 @@ def test_revoked_credential_fails(world):
     assert result.reason == "credential revoked"
 
 
+def test_two_ids_for_one_person_share_nothing_that_links_them(world):
+    issuer, _, shop = world
+    bodies = []
+    for moment in (NOW + 5, NOW + 4000):
+        w = Wallet(issuer.public_key)
+        w.credential = issuer.issue("Asha Rao", date(2000, 5, 17), "Goa", w.public_bytes, moment)
+        bodies.append(cbor2.loads(unpack("PQP1:", w.present(
+            shop.request(["age_over_18"], NOW + 4000), NOW + 4000))[0]))
+    a, b = bodies
+    assert a["id"] != b["id"] and a["holder"] != b["holder"] and not set(a["digests"]) & set(b["digests"])
+    assert (a["iat"], a["exp"]) == (b["iat"], b["exp"])  # same for everyone issued that day
+
+
+def test_saved_roles_carry_on_where_they_left_off(world):
+    issuer, wallet, shop = world
+    other = Wallet(issuer.public_key)
+    other.credential = issuer.issue("Ravi", date(1990, 1, 1), "Goa", other.public_bytes, NOW)
+    issuer.revoke(other.credential)
+    old_list = issuer.revocation_list(NOW)
+    shop.load_revocations(*issuer.revocation_list(NOW))
+    save = lambda role: cbor2.loads(dumps(role.export()))  # as it would come back from a file
+    issuer, wallet, other, shop = (Issuer.restore(save(issuer)), Wallet.restore(save(wallet)),
+                                   Wallet.restore(save(other)), Verifier.restore(save(shop)))
+    check = lambda w: shop.verify(w.present(shop.request(["age_over_18"], NOW), NOW), NOW)
+    assert check(wallet).ok and check(other).reason == "credential revoked"
+    with pytest.raises(ValueError):
+        shop.load_revocations(*old_list)                    # still refuses to go backwards
+    shop.load_revocations(*issuer.revocation_list(NOW))     # the restored issuer keeps counting up
+    assert check(other).reason == "credential revoked"
+
+
 def test_expired_ids_leave_the_revocation_list(world):
     issuer, wallet, _ = world
     card = wallet.credential

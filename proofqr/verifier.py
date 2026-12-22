@@ -28,15 +28,33 @@ class Rejected(Exception):
 
 
 class Verifier:
-    def __init__(self, name: str, issuer_key: Ed25519PublicKey, request_ttl: int = 120):
+    def __init__(self, name: str, issuer_key: Ed25519PublicKey, request_ttl: int = 120,
+                 key: Ed25519PrivateKey | None = None):
         self.name = name
         self._issuer_key = issuer_key
         self._ttl = request_ttl
-        self._key = Ed25519PrivateKey.generate()   # signs requests, matches the permit
+        self._key = key or Ed25519PrivateKey.generate()   # signs requests, matches the permit
         self.public_bytes: bytes = self._key.public_key().public_bytes_raw()
         self.permit: tuple[bytes, bytes] | None = None   # from Issuer.register
         self._pending: dict[bytes, tuple[list[str], int]] = {}
         self._revocations: dict | None = None
+
+    def export(self) -> dict:
+        """Everything needed to restore this shop. Open requests are left out, so they simply fail."""
+        return {"name": self.name, "issuer_key": self._issuer_key.public_bytes_raw(),
+                "key": self._key.private_bytes_raw(), "permit": self.permit,
+                "revocations": self._revocations}
+
+    @classmethod
+    def restore(cls, saved: dict) -> "Verifier":
+        shop = cls(saved["name"], Ed25519PublicKey.from_public_bytes(saved["issuer_key"]),
+                   key=Ed25519PrivateKey.from_private_bytes(saved["key"]))
+        shop.permit, shop._revocations = saved["permit"], saved["revocations"]
+        return shop
+
+    @property
+    def list_expires(self) -> int:
+        return self._revocations["exp"] if self._revocations else 0
 
     def load_revocations(self, body: bytes, signature: bytes) -> None:
         self._issuer_key.verify(signature, LIST_LABEL + body)

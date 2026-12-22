@@ -58,11 +58,22 @@ class Credential:
 
 
 class Issuer:
-    def __init__(self):
-        self._key = Ed25519PrivateKey.generate()
+    def __init__(self, key: Ed25519PrivateKey | None = None):
+        self._key = key or Ed25519PrivateKey.generate()
         self.public_key: Ed25519PublicKey = self._key.public_key()
         self._revoked: dict[bytes, int] = {}   # ID number -> when that ID expires
         self._list_number = 0
+
+    def export(self) -> dict:
+        """Everything needed to restore this issuer. Contains the private key, so store it encrypted."""
+        return {"key": self._key.private_bytes_raw(), "revoked": self._revoked,
+                "list_number": self._list_number}
+
+    @classmethod
+    def restore(cls, saved: dict) -> "Issuer":
+        issuer = cls(Ed25519PrivateKey.from_private_bytes(saved["key"]))
+        issuer._revoked, issuer._list_number = saved["revoked"], saved["list_number"]
+        return issuer
 
     def issue(self, name: str, dob: date, state: str, holder_public: bytes, now: int,
               valid_for: int = 30 * DAY) -> Credential:
@@ -78,9 +89,11 @@ class Issuer:
         claims = {"name": name, "date_of_birth": dob.isoformat(), "state": state,
                   **age_claims(dob, now)}
         disclosures = {k: [os.urandom(16), k, v] for k, v in claims.items()}
-        cred_id, expires = os.urandom(16), now + valid_for
+        # Shops see these times. The exact second would link IDs issued together, so use the day.
+        start = now - now % DAY
+        cred_id, expires = os.urandom(16), start + valid_for
         body = dumps({
-            "id": cred_id, "iat": now, "exp": expires, "holder": holder_public,
+            "id": cred_id, "iat": start, "exp": expires, "holder": holder_public,
             # Sorted, so position does not hint at which claim a hash belongs to.
             "digests": sorted(digest(d) for d in disclosures.values()),
         })

@@ -1,5 +1,6 @@
 """Holder wallet: refuses shops without a permit, then reveals only the claims asked for."""
 import hashlib
+from dataclasses import astuple
 from datetime import date
 
 import cbor2
@@ -20,11 +21,25 @@ def proof_message(audience: str, nonce: bytes, body: bytes, disclosed: bytes) ->
 
 
 class Wallet:
-    def __init__(self, issuer_key: Ed25519PublicKey):
+    """One ID and its private key."""
+
+    def __init__(self, issuer_key: Ed25519PublicKey, key: Ed25519PrivateKey | None = None):
         self._issuer_key = issuer_key   # pinned, used to check shop permits
-        self._key = Ed25519PrivateKey.generate()
+        self._key = key or Ed25519PrivateKey.generate()
         self.public_bytes: bytes = self._key.public_key().public_bytes_raw()
         self.credential: Credential | None = None
+
+    def export(self) -> dict:
+        """Everything needed to restore this wallet. Contains the private key, so store it encrypted."""
+        return {"issuer_key": self._issuer_key.public_bytes_raw(), "key": self._key.private_bytes_raw(),
+                "credential": astuple(self.credential) if self.credential else None}
+
+    @classmethod
+    def restore(cls, saved: dict) -> "Wallet":
+        wallet = cls(Ed25519PublicKey.from_public_bytes(saved["issuer_key"]),
+                     Ed25519PrivateKey.from_private_bytes(saved["key"]))
+        wallet.credential = Credential(*saved["credential"]) if saved["credential"] else None
+        return wallet
 
     def read_request(self, request_qr: str, now: int) -> dict:
         """Returns who is asking and for what. Raises ValueError if the wallet should refuse."""
