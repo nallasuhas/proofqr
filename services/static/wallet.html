@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>My wallet · ProofQR</title><link rel="stylesheet" href="/static/style.css">
+<main>
+  <h1>My wallet</h1>
+  <p class="sub">Holds the ID and its private key. Shares only what you approve.</p>
+  <section>
+    <h2>My ID</h2>
+    <div id="card">No ID yet.</div>
+    <label>Code from the issuer's office<input id="code" autocomplete="off"></label>
+    <button id="enrol">Get my ID</button>
+    <div id="enrolOut" aria-live="polite"></div>
+  </section>
+  <section>
+    <h2>Answer a shop</h2>
+    <label>Shop's request code<textarea id="request" spellcheck="false"></textarea></label>
+    <button id="read">Read request</button>
+    <div id="consent" aria-live="polite"></div>
+    <button id="approve" disabled>Approve and share</button>
+    <div id="proof"></div>
+  </section>
+</main>
+<script src="/static/common.js"></script>
+<script>
+let seen = "";   // the exact request shown to the holder; only this one can be approved
+
+function showCard(state) { if (state.claims) show("card", facts(state.claims)); }
+
+function clearRequest() {
+  seen = "";
+  $("approve").disabled = true;
+  $("consent").replaceChildren();
+  $("proof").replaceChildren();
+}
+$("request").oninput = clearRequest;
+
+onClick("enrol", "enrolOut", async () => {
+  showCard(await call("/enrol", { code: $("code").value }));
+  $("code").value = "";
+  clearRequest();
+  show("enrolOut", "ID saved. The issuer is no longer needed.", "ok");
+});
+
+onClick("read", "consent", async () => {
+  clearRequest();
+  const text = $("request").value, r = await call("/read", { code: text });
+  seen = text;
+  show("consent", `${r.shop} (registered) wants: ${names(r.claims)}`);
+  $("approve").disabled = false;
+});
+
+onClick("approve", "consent", async () => {
+  showQr("proof", await call("/approve", { code: seen }), "Proof QR code");
+});
+
+call("/state").then(showCard);
+</script>
+</html>

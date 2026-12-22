@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shop · ProofQR</title><link rel="stylesheet" href="/static/style.css">
+<main>
+  <h1 id="title">Shop</h1>
+  <p class="sub">Checks proofs using only what is saved here. The issuer can be switched off.</p>
+  <section>
+    <h2>Permit and cancellation list</h2>
+    <div id="status">No permit yet.</div>
+    <label>Code from the issuer's office<input id="code" autocomplete="off"></label>
+    <button id="enrol">Get permit</button>
+    <button id="update" class="alt" disabled>Update cancellation list</button>
+    <div id="setupOut" aria-live="polite"></div>
+  </section>
+  <section>
+    <h2>Ask a customer</h2>
+    <div id="claims"></div>
+    <button id="ask" disabled>Create request</button>
+    <div id="request" aria-live="polite"></div>
+  </section>
+  <section>
+    <h2>Check the answer</h2>
+    <label>Customer's proof code<textarea id="proof" spellcheck="false"></textarea></label>
+    <button id="verify" disabled>Verify</button>
+    <div id="result" aria-live="polite"></div>
+  </section>
+</main>
+<script src="/static/common.js"></script>
+<script>
+claimBoxes("claims", ["age_over_18"]);
+
+function showStatus(state) {
+  if (!state.name) return;
+  $("title").textContent = state.name;
+  const until = new Date(state.list_expires * 1000).toLocaleString();
+  show("status", `May ask for: ${names(state.may_ask)}. Cancellation list is good until ${until}.`);
+  for (const id of ["update", "ask", "verify"]) $(id).disabled = false;
+}
+
+onClick("enrol", "setupOut", async () => {
+  showStatus(await call("/enrol", { code: $("code").value }));
+  $("code").value = "";
+  show("setupOut", "Ready. The issuer is now needed only to update the list.", "ok");
+});
+
+onClick("update", "setupOut", async () => {
+  showStatus(await call("/update", {}));
+  show("setupOut", "Cancellation list updated.", "ok");
+});
+
+onClick("ask", "request", async () => {
+  $("result").replaceChildren();
+  $("proof").value = "";
+  const claims = tickedClaims("claims");
+  if (!claims.length) throw Error("Choose at least one item.");
+  showQr("request", await call("/request", { claims }), "Request QR code");
+});
+
+onClick("verify", "result", async () => {
+  const r = await call("/verify", { code: $("proof").value });
+  const no = Object.keys(r.claims).filter(c => r.claims[c] === false);
+  if (!r.ok) show("result", "Rejected: " + r.reason, "bad");
+  else if (!r.satisfied) show("result", `Answer is NO for: ${names(no)}. The ID is genuine, but this requirement is not met.`, "bad");
+  else show("result", `Verified in ${r.ms} ms. The shop learned: ${facts(r.claims)}`, "ok");
+});
+
+call("/state").then(showStatus);
+</script>
+</html>

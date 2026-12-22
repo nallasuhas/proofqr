@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Issuer office · ProofQR</title><link rel="stylesheet" href="/static/style.css">
+<main>
+  <h1>Issuer office</h1>
+  <p class="sub">Checks people and shops, then hands out one-time codes. Demo data only; do not enter real ID details.</p>
+  <section>
+    <h2>Add a person</h2>
+    <label>Name<input id="name" value="Asha Rao"></label>
+    <label>Date of birth<input id="dob" type="date" value="2000-05-17"></label>
+    <label>State<input id="state" value="Karnataka"></label>
+    <button id="addPerson">Create wallet code</button>
+    <div id="personOut" aria-live="polite"></div>
+  </section>
+  <section>
+    <h2>Register a shop</h2>
+    <label>Shop name<input id="shop" value="City Cinema"></label>
+    <div>It may ask for:</div><div id="allowed"></div>
+    <button id="addShop">Create shop code</button>
+    <div id="shopOut" aria-live="polite"></div>
+  </section>
+  <section>
+    <h2>IDs issued</h2>
+    <div id="ids">None yet.</div>
+    <button id="refresh" class="alt">Refresh</button>
+    <div id="idsOut" aria-live="polite"></div>
+  </section>
+</main>
+<script src="/static/common.js"></script>
+<script>
+claimBoxes("allowed", ["age_over_18", "age_over_60"]);
+
+const showCode = (id, code) => { show(id, code).classList.add("code"); };
+
+onClick("addPerson", "personOut", async () => {
+  const r = await call("/office/person", { name: $("name").value, dob: $("dob").value, state: $("state").value });
+  showCode("personOut", r.code);
+});
+
+onClick("addShop", "shopOut", async () => {
+  const r = await call("/office/shop", { name: $("shop").value, claims: tickedClaims("allowed") });
+  showCode("shopOut", r.code);
+});
+
+async function refresh() {
+  const ids = await call("/office/ids");
+  if (!ids.length) { $("ids").textContent = "None yet."; return; }
+  $("ids").replaceChildren(...ids.map(card => {
+    const row = document.createElement("div"), cancel = document.createElement("button");
+    row.className = "box";
+    row.textContent = `${card.name} (${card.id.slice(0, 8)}…) ${card.cancelled ? "cancelled" : ""} `;
+    cancel.textContent = "Cancel this ID";
+    cancel.className = "alt";
+    cancel.onclick = async () => {
+      try {
+        await call("/office/cancel", { id: card.id });
+        await refresh();
+        show("idsOut", "Cancelled. Each shop learns this when it next updates its list.");
+      } catch (error) { show("idsOut", error.message, "bad"); }
+    };
+    if (!card.cancelled) row.append(cancel);
+    return row;
+  }));
+}
+onClick("refresh", "idsOut", refresh);
+refresh();
+</script>
+</html>

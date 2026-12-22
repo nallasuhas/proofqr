@@ -24,6 +24,23 @@ python -m pytest -q --cov=proofqr --cov=app --cov-branch
 python benchmark.py
 ```
 
+## Run it as three separate programs
+
+The demo above keeps every role in one program. This version splits them, so they share no memory. Use three terminals:
+
+```bash
+python -m uvicorn services.issuer_app:app --port 8001
+python -m uvicorn services.wallet_app:app --port 8002
+python -m uvicorn services.shop_app:app --port 8003
+```
+
+1. At the issuer (http://127.0.0.1:8001), create a wallet code and a shop code. Each works once, for 10 minutes.
+2. Enter them at the wallet (http://127.0.0.1:8002) and the shop (http://127.0.0.1:8003).
+3. **Stop the issuer with Ctrl+C.**
+4. Create a request at the shop, paste it into the wallet, approve it, and paste the proof back. It still verifies.
+
+Copy and paste stands in for scanning the QR codes. If you start the issuer again it has a new key, so the wallet and shop need new codes.
+
 ## How it works
 
 1. **Issue.** The issuer turns each claim into `SHA-256(salt, name, value)` and signs the list of hashes with Ed25519. The ID also contains the holder's public key.
@@ -63,4 +80,4 @@ The structure follows the same idea as SD-JWT selective disclosure, in a compact
 - **Revocation is only as fresh as the cached list:** up to 24 hours here.
 - **Clocks are only partly checked:** differences up to 60 seconds are allowed. A shop that stops receiving new lists could still have its clock set back.
 - **Age claims are fixed at issue:** an ID issued just before an 18th birthday needs reissuing.
-- **Demo only:** keys live in memory, and all three roles run in one process.
+- **Demo only:** keys live in memory, so a restart loses them. The issuer's office page has no staff login, and the wallet and shop accept whatever issuer key they are given when they first enrol. The programs talk over plain HTTP on one computer.

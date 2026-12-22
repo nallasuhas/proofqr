@@ -4,7 +4,6 @@ from datetime import date
 from pathlib import Path
 from typing import Literal
 
-import segno
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
@@ -12,37 +11,20 @@ from pydantic import BaseModel, Field
 from proofqr.holder import Wallet
 from proofqr.issuer import Issuer
 from proofqr.verifier import Verifier
+from services.common import Ask, Code, now, qr
 
 app = FastAPI(title="ProofQR")
 issuer = Issuer()
 wallet = Wallet(issuer.public_key)
 verifier = Verifier("City Cinema", issuer.public_key)
 verifier.permit = issuer.register("City Cinema", verifier.public_bytes,
-                                  ["age_over_18", "age_over_60"], int(time.time()))
-
-Claim = Literal["name", "date_of_birth", "state", "age_over_18", "age_over_60"]
+                                  ["age_over_18", "age_over_60"], now())
 
 
 class Person(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     dob: date
     state: str = Field(min_length=1, max_length=40)
-
-
-class Ask(BaseModel):
-    claims: list[Claim] = Field(min_length=1, max_length=5)
-
-
-class Code(BaseModel):
-    code: str = Field(max_length=4296)
-
-
-def now() -> int:
-    return int(time.time())
-
-
-def qr(text: str) -> str:
-    return segno.make(text, error="l", micro=False).svg_data_uri(scale=4, border=4, light="#fff")
 
 
 def sync() -> None:
