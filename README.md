@@ -30,7 +30,7 @@ python benchmark.py
 2. **Register.** The issuer signs a permit for each verifier: its name, its public key and the only claims it may ask for.
 3. **Request.** The verifier shows a signed QR with its permit, the claims it wants and a random one-time number (nonce).
 4. **Present.** The wallet refuses if the permit is fake or expired, or the request goes beyond it. Otherwise, once the holder approves, it reveals only those claims with their salts, and signs the verifier's name, the nonce, the ID and the revealed claims.
-5. **Verify.** The verifier checks the issuer's signature, expiry, revocation, the holder's signature, and that each claim matches a signed hash.
+5. **Verify.** The verifier checks the issuer's signature, expiry, revocation, the holder's signature, and that each claim matches a signed hash. It reports "genuine" separately from "the answer is yes", so a child's genuine ID is never shown as an approval.
 
 The structure follows the same idea as SD-JWT selective disclosure, in a compact QR format (CBOR, zlib, base45). It does not implement that standard.
 

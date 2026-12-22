@@ -97,7 +97,7 @@ def present():
 def verify(c: Code):
     start = time.perf_counter()
     r = verifier.verify(c.code, now())
-    return {"ok": r.ok, "reason": r.reason, "claims": r.claims,
+    return {"ok": r.ok, "satisfied": r.satisfied, "reason": r.reason, "claims": r.claims,
             "ms": round((time.perf_counter() - start) * 1000, 2)}
 
 

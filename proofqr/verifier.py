@@ -13,9 +13,14 @@ from .issuer import CRED_LABEL, LIST_LABEL, digest
 
 @dataclass
 class Result:
-    ok: bool
+    ok: bool        # the proof is genuine; says nothing about the answers inside it
     reason: str
     claims: dict = field(default_factory=dict)
+
+    @property
+    def satisfied(self) -> bool:
+        """Genuine, and no yes/no question was answered "no". Staff should act on this, not on ok."""
+        return self.ok and False not in self.claims.values()
 
 
 class Rejected(Exception):

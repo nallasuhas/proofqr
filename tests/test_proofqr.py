@@ -68,6 +68,24 @@ def test_minor_is_reported_false(world):
     assert result.ok and result.claims == {"age_over_18": False}
 
 
+@pytest.mark.parametrize("dob,claims,satisfied", [
+    (date(2015, 1, 1), ["age_over_18"], False),                 # child
+    (date(2000, 5, 17), ["age_over_18"], True),                 # adult
+    (date(2000, 5, 17), ["age_over_18", "age_over_60"], False),  # one "no" is enough
+    (date(2015, 1, 1), ["name"], True),                         # no yes/no question asked
+])
+def test_genuine_id_is_not_the_same_as_a_yes(world, dob, claims, satisfied):
+    issuer, wallet, shop = world
+    wallet.credential = issuer.issue("Test", dob, "Goa", wallet.public_bytes, NOW)
+    result = shop.verify(wallet.present(shop.request(claims, NOW), NOW), NOW)
+    assert result.ok and result.satisfied is satisfied
+
+
+def test_rejected_proof_is_never_satisfied(world):
+    result = world[2].verify("junk", NOW)
+    assert not result.ok and not result.satisfied
+
+
 def test_future_birth_date_rejected(world):
     with pytest.raises(ValueError):
         world[0].issue("X", date(2030, 1, 1), "Goa", world[1].public_bytes, NOW)
@@ -278,7 +296,12 @@ def test_web_demo_flow_and_attacks():
         assert r["claims"] == ["age_over_18"]
         p = client.post("/api/present").json()
         v = client.post("/api/verify", json={"code": p["code"]}).json()
-        assert v["ok"] and v["claims"] == {"age_over_18": True}
+        assert v["ok"] and v["satisfied"] and v["claims"] == {"age_over_18": True}
+        client.post("/api/issue", json={"name": "Child", "dob": f"{date.today().year - 10}-01-01",
+                                        "state": "Goa"})
+        client.post("/api/request", json={"claims": ["age_over_18"]})
+        v = client.post("/api/verify", json=client.post("/api/present").json()).json()
+        assert v["ok"] and not v["satisfied"]
         for attack in ("replay", "change_age", "fake_issuer", "stolen_card", "revoked",
                        "fake_shop", "greedy_shop"):
             r = client.post(f"/api/attack/{attack}").json()
