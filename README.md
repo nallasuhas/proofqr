@@ -4,6 +4,10 @@ Prove one fact from a signed ID, such as "over 18", without revealing the rest. 
 
 This is a learning project using made-up data. It is not connected to Aadhaar or UIDAI and has not had a security review.
 
+<img src="docs/demo.png" width="600" alt="ProofQR demo: the cinema learns only that the holder is over 18, and the wallet refuses when the cinema asks for name and date of birth">
+
+*The cinema learns one fact. When it asks for the name and date of birth too, the wallet refuses.*
+
 ## Run it
 
 ```bash
