@@ -159,7 +159,7 @@ def test_stolen_credential_without_the_key_fails(world):
 
 def test_revoked_credential_fails(world):
     issuer, wallet, shop = world
-    issuer.revoke(wallet.credential)
+    issuer.revoke(wallet.credential.cred_id, wallet.credential.expires)
     shop.load_revocations(*issuer.revocation_list(NOW + 1))
     result = shop.verify(wallet.present(shop.request(["age_over_18"], NOW + 1), NOW + 1), NOW + 1)
     assert result.reason == "credential revoked"
@@ -182,7 +182,7 @@ def test_saved_roles_carry_on_where_they_left_off(world):
     issuer, wallet, shop = world
     other = Wallet(issuer.public_key)
     other.credential = issuer.issue("Ravi", date(1990, 1, 1), "Goa", other.public_bytes, NOW)
-    issuer.revoke(other.credential)
+    issuer.revoke(other.credential.cred_id, other.credential.expires)
     old_list = issuer.revocation_list(NOW)
     shop.load_revocations(*issuer.revocation_list(NOW))
     save = lambda role: cbor2.loads(dumps(role.export()))  # as it would come back from a file
@@ -199,7 +199,7 @@ def test_saved_roles_carry_on_where_they_left_off(world):
 def test_expired_ids_leave_the_revocation_list(world):
     issuer, wallet, _ = world
     card = wallet.credential
-    issuer.revoke(card)
+    issuer.revoke(card.cred_id, card.expires)
     count = lambda now: len(cbor2.loads(issuer.revocation_list(now)[0])["revoked"])
     assert count(card.expires) == 1          # kept a little longer, in case a shop's clock is slow
     assert count(card.expires + 86400) == 0
@@ -216,7 +216,7 @@ def test_old_revocation_list_cannot_replace_a_new_one(world):
 def test_list_order_does_not_depend_on_the_clock(world):
     issuer, wallet, shop = world
     old = issuer.revocation_list(NOW)
-    issuer.revoke(wallet.credential)
+    issuer.revoke(wallet.credential.cred_id, wallet.credential.expires)
     shop.load_revocations(*issuer.revocation_list(NOW))  # same second, newer list
     with pytest.raises(ValueError):
         shop.load_revocations(*old)

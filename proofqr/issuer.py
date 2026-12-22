@@ -107,8 +107,8 @@ class Issuer:
                       "iat": now, "exp": now + valid_for})
         return body, self._key.sign(PERMIT_LABEL + body)
 
-    def revoke(self, card: Credential) -> None:
-        self._revoked[card.cred_id] = card.expires
+    def revoke(self, cred_id: bytes, expires: int) -> None:
+        self._revoked[cred_id] = expires
 
     def revocation_list(self, now: int, valid_for: int = DAY) -> tuple[bytes, bytes]:
         # Shops refuse expired IDs anyway, so drop them a day later to keep the list short.

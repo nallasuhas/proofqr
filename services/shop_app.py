@@ -2,6 +2,7 @@
 import time
 
 import cbor2
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
@@ -10,11 +11,14 @@ from fastapi.staticfiles import StaticFiles
 from proofqr.verifier import Verifier
 
 from .common import STATIC, Ask, Code, ask_issuer, now, qr
+from .storage import Vault
 
 app = FastAPI(title="ProofQR shop")
 app.mount("/static", StaticFiles(directory=STATIC))
-shop: Verifier | None = None
-list_expires = 0
+
+vault = Vault("shop")
+saved = vault.load()
+shop: Verifier | None = Verifier.restore(saved) if saved else None
 
 
 def ready() -> Verifier:
@@ -33,14 +37,7 @@ def state():
     if shop is None:
         return {"name": None}
     return {"name": shop.name, "may_ask": cbor2.loads(shop.permit[0])["claims"],
-            "list_expires": list_expires}
-
-
-def fetch_list(verifier: Verifier) -> None:
-    global list_expires
-    body, signature = ask_issuer("/revocations")
-    verifier.load_revocations(body, signature)
-    list_expires = cbor2.loads(body)["exp"]
+            "list_expires": shop.list_expires}
 
 
 @app.post("/enrol")
@@ -51,15 +48,21 @@ def enrol(c: Code):
     new.permit = tuple(ask_issuer("/redeem/shop", code=c.code.strip().upper(),
                                   key=new.public_bytes.hex()))
     new.name = cbor2.loads(new.permit[0])["name"]   # the office chose the name, not the shop
-    fetch_list(new)
+    new.load_revocations(*ask_issuer("/revocations"))
     shop = new
+    vault.save(shop.export)
     return state()
 
 
 @app.post("/update")
 def update():
     """Needs the issuer. If it is off, the saved list stays in use until it expires."""
-    fetch_list(ready())
+    current = ready()
+    try:
+        current.load_revocations(*ask_issuer("/revocations"))
+    except InvalidSignature:
+        raise HTTPException(502, "List refused: not signed by the issuer this shop trusts") from None
+    vault.save(shop.export)
     return state()
 
 

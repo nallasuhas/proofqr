@@ -21,10 +21,10 @@
     <div id="shopOut" aria-live="polite"></div>
   </section>
   <section>
-    <h2>IDs issued</h2>
-    <div id="ids">None yet.</div>
+    <h2>People enrolled</h2>
+    <div id="people">None yet.</div>
     <button id="refresh" class="alt">Refresh</button>
-    <div id="idsOut" aria-live="polite"></div>
+    <div id="peopleOut" aria-live="polite"></div>
   </section>
 </main>
 <script src="/static/common.js"></script>
@@ -44,26 +44,26 @@ onClick("addShop", "shopOut", async () => {
 });
 
 async function refresh() {
-  const ids = await call("/office/ids");
-  if (!ids.length) { $("ids").textContent = "None yet."; return; }
-  $("ids").replaceChildren(...ids.map(card => {
+  const people = await call("/office/people");
+  if (!people.length) { $("people").textContent = "None yet."; return; }
+  $("people").replaceChildren(...people.map(person => {
     const row = document.createElement("div"), cancel = document.createElement("button");
     row.className = "box";
-    row.textContent = `${card.name} (${card.id.slice(0, 8)}…) ${card.cancelled ? "cancelled" : ""} `;
-    cancel.textContent = "Cancel this ID";
+    row.textContent = `${person.name}, ${person.ids} single-use IDs ${person.cancelled ? "(cancelled)" : ""} `;
+    cancel.textContent = "Cancel";
     cancel.className = "alt";
     cancel.onclick = async () => {
       try {
-        await call("/office/cancel", { id: card.id });
+        await call("/office/cancel", { account: person.account });
         await refresh();
-        show("idsOut", "Cancelled. Each shop learns this when it next updates its list.");
-      } catch (error) { show("idsOut", error.message, "bad"); }
+        show("peopleOut", "Cancelled. Each shop learns this when it next updates its list.");
+      } catch (error) { show("peopleOut", error.message, "bad"); }
     };
-    if (!card.cancelled) row.append(cancel);
+    if (!person.cancelled) row.append(cancel);
     return row;
   }));
 }
-onClick("refresh", "idsOut", refresh);
+onClick("refresh", "peopleOut", refresh);
 refresh();
 </script>
 </html>

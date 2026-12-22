@@ -4,12 +4,13 @@
 <title>My wallet · ProofQR</title><link rel="stylesheet" href="/static/style.css">
 <main>
   <h1>My wallet</h1>
-  <p class="sub">Holds the ID and its private key. Shares only what you approve.</p>
+  <p class="sub">Shares only what you approve, using a different ID each time so shops cannot link your visits.</p>
   <section>
     <h2>My ID</h2>
     <div id="card">No ID yet.</div>
     <label>Code from the issuer's office<input id="code" autocomplete="off"></label>
     <button id="enrol">Get my ID</button>
+    <button id="refill" class="alt" disabled>Get fresh IDs</button>
     <div id="enrolOut" aria-live="polite"></div>
   </section>
   <section>
@@ -25,7 +26,11 @@
 <script>
 let seen = "";   // the exact request shown to the holder; only this one can be approved
 
-function showCard(state) { if (state.claims) show("card", facts(state.claims)); }
+function showCard(state) {
+  if (!state.claims) return;
+  show("card", `${facts(state.claims)}. Single-use IDs left: ${state.left}`);
+  $("refill").disabled = false;
+}
 
 function clearRequest() {
   seen = "";
@@ -39,7 +44,12 @@ onClick("enrol", "enrolOut", async () => {
   showCard(await call("/enrol", { code: $("code").value }));
   $("code").value = "";
   clearRequest();
-  show("enrolOut", "ID saved. The issuer is no longer needed.", "ok");
+  show("enrolOut", "ID saved. The issuer is needed again only for fresh IDs.", "ok");
+});
+
+onClick("refill", "enrolOut", async () => {
+  showCard(await call("/refill", {}));
+  show("enrolOut", "Fresh IDs saved.", "ok");
 });
 
 onClick("read", "consent", async () => {
@@ -51,7 +61,10 @@ onClick("read", "consent", async () => {
 });
 
 onClick("approve", "consent", async () => {
-  showQr("proof", await call("/approve", { code: seen }), "Proof QR code");
+  const r = await call("/approve", { code: seen });
+  $("approve").disabled = true;
+  showQr("proof", r, "Proof QR code");
+  showCard(await call("/state"));
 });
 
 call("/state").then(showCard);

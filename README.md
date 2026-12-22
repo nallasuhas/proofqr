@@ -39,7 +39,17 @@ python -m uvicorn services.shop_app:app --port 8003
 3. **Stop the issuer with Ctrl+C.**
 4. Create a request at the shop, paste it into the wallet, approve it, and paste the proof back. It still verifies.
 
-Copy and paste stands in for scanning the QR codes. If you start the issuer again it has a new key, so the wallet and shop need new codes.
+Copy and paste stands in for scanning the QR codes.
+
+**Single-use IDs.** The wallet collects 10 IDs at a time, each with its own key, number and salts, and uses each one once. Two shops comparing records find nothing in common. When they run out, the wallet refuses rather than reusing one. "Get fresh IDs" collects 10 more, signed for by a key that only the issuer ever sees.
+
+**Saving.** By default nothing is written to disk, so a restart forgets everything. To keep state, set the same variable in each terminal before starting:
+
+```powershell
+$env:PROOFQR_PASSWORD = "choose-a-password"
+```
+
+Each program then keeps one encrypted file in `data/` (Scrypt and Fernet from the `cryptography` package). A wrong password stops the program and leaves the file alone.
 
 ## How it works
 
@@ -73,11 +83,12 @@ The structure follows the same idea as SD-JWT selective disclosure, in a compact
 
 ## Limitations
 
-- **Linkable:** the same ID number, holder key and issuer signature appear in every proof, so verifiers who compare records can link visits. Issuing batches of single-use IDs, each with its own holder key, would reduce this.
+- **Linkable in the one-page demo:** it uses one ID, so its number, holder key and issuer signature repeat in every proof. The separate programs use single-use IDs instead. Even then, the issuer could link visits if shops shared records with it, and cancelling someone puts all their IDs on the list at once.
 - **Proves key possession, not who is present:** someone who lends their unlocked phone can pass.
 - **Relay is still possible:** permits stop a shop from faking its name, but someone could show the holder a real request copied live from another shop. The holder must check that the name on screen matches where they are.
 - **Permits cannot be cancelled early:** they last 30 days here, so a misbehaving shop keeps its permit until it expires.
 - **Revocation is only as fresh as the cached list:** up to 24 hours here.
 - **Clocks are only partly checked:** differences up to 60 seconds are allowed. A shop that stops receiving new lists could still have its clock set back.
 - **Age claims are fixed at issue:** after an 18th or 60th birthday the wallet notices and asks for a new ID, which needs the issuer.
-- **Demo only:** keys live in memory, so a restart loses them. The issuer's office page has no staff login, and the wallet and shop accept whatever issuer key they are given when they first enrol. The programs talk over plain HTTP on one computer.
+- **One issuer key:** there is no way to replace it if it leaks. A real issuer would keep it in a hardware security module and support changing keys.
+- **Demo only:** the issuer's office page has no staff login, and the wallet and shop accept whatever issuer key they are given when they first enrol. The programs talk over plain HTTP on one computer.

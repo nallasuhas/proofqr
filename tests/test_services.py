@@ -6,10 +6,14 @@ import sys
 import time
 from pathlib import Path
 
+import cbor2
 import httpx
 import pytest
 
+from proofqr.codec import unpack
+
 ROOT = Path(__file__).parent.parent
+NAMES = ("issuer", "wallet", "shop")
 
 
 def free_ports(count: int) -> list[int]:
@@ -21,19 +25,27 @@ def free_ports(count: int) -> list[int]:
 
 
 class Programs:
-    def __init__(self):
-        self.running, self.ports = {}, dict(zip(("issuer", "wallet", "shop"), free_ports(3)))
-        env = os.environ | {"PROOFQR_ISSUER": f"http://127.0.0.1:{self.ports['issuer']}"}
-        for name, port in self.ports.items():
-            self.running[name] = subprocess.Popen(
-                [sys.executable, "-m", "uvicorn", f"services.{name}_app:app", "--port", str(port),
-                 "--log-level", "warning"], cwd=ROOT, env=env)
+    def __init__(self, folder: Path, password: str | None = None):
+        self.folder, self.password = folder, password
+        self.running, self.ports = {}, dict(zip(NAMES, free_ports(3)))
         self.http = httpx.Client(trust_env=False, timeout=15)
-        for name in self.ports:
+        self.start(*NAMES)
+
+    def launch(self, name, **options):
+        env = os.environ | {"PROOFQR_ISSUER": self.url("issuer", ""), "PROOFQR_DATA": str(self.folder)}
+        if self.password:
+            env["PROOFQR_PASSWORD"] = self.password
+        return subprocess.Popen([sys.executable, "-m", "uvicorn", f"services.{name}_app:app", "--port",
+                                 str(self.ports[name]), "--log-level", "warning"], cwd=ROOT, env=env, **options)
+
+    def start(self, *names):
+        for name in names:
+            self.running[name] = self.launch(name)
+        for name in names:
             self.wait_for(name)
 
     def wait_for(self, name):
-        for _ in range(150):
+        for _ in range(200):
             try:
                 assert self.http.get(self.url(name, "/")).status_code == 200
                 return
@@ -41,16 +53,20 @@ class Programs:
                 time.sleep(0.1)
         raise RuntimeError(f"{name} did not start")
 
+    def stop(self, *names):
+        for name in names:
+            process = self.running.pop(name)
+            process.terminate()
+            process.wait(10)
+
     def url(self, name, path):
         return f"http://127.0.0.1:{self.ports[name]}{path}"
 
+    def get(self, name, path):
+        return self.http.get(self.url(name, path)).json()
+
     def post(self, name, path, /, **data):
         return self.http.post(self.url(name, path), json=data)
-
-    def stop(self, name):
-        process = self.running.pop(name)
-        process.terminate()
-        process.wait(10)
 
     def enrol_person(self, dob="2000-05-17"):
         code = self.post("issuer", "/office/person", name="Asha Rao", dob=dob, state="Goa").json()["code"]
@@ -62,44 +78,56 @@ class Programs:
         assert self.post("shop", "/enrol", code=code).status_code == 200
         return code
 
-    def check(self, claims=("age_over_18",)):
+    def proof(self):
+        request = self.post("shop", "/request", claims=["age_over_18"]).json()["code"]
+        return self.post("wallet", "/approve", code=request)
+
+    def check(self):
         """Shop asks, wallet approves, shop verifies."""
-        request = self.post("shop", "/request", claims=list(claims)).json()["code"]
-        proof = self.post("wallet", "/approve", code=request).json()["code"]
-        return self.post("shop", "/verify", code=proof).json()
+        return self.post("shop", "/verify", code=self.proof().json()["code"]).json()
 
 
 @pytest.fixture
-def programs():
-    p = Programs()
-    try:
-        yield p
-    finally:
-        for name in list(p.running):
-            p.stop(name)
+def start(tmp_path):
+    started = []
+
+    def factory(password=None):
+        started.append(Programs(tmp_path, password))
+        return started[-1]
+    yield factory
+    for programs in started:
+        programs.stop(*list(programs.running))
 
 
-def test_shop_verifies_with_the_issuer_switched_off(programs):
-    p = programs
+def test_offline_use_until_the_single_use_ids_run_out(start):
+    p = start()
     p.enrol_person()
     p.enrol_shop()
-    before = p.http.get(p.url("shop", "/state")).json()
-
+    before = p.get("shop", "/state")
     p.stop("issuer")
     with pytest.raises(httpx.TransportError):
-        p.http.get(p.url("issuer", "/key"))
+        p.get("issuer", "/key")
 
-    result = p.check()
-    assert result["ok"] and result["claims"] == {"age_over_18": True}
-    update = p.post("shop", "/update")
-    assert update.status_code == 503 and "cannot be reached" in update.json()["detail"]
-    assert p.http.get(p.url("shop", "/state")).json() == before  # the saved list is still in use
-    assert p.check()["ok"]
+    seen = []
+    for left in range(9, -1, -1):
+        proof = p.proof().json()
+        assert proof["left"] == left
+        result = p.post("shop", "/verify", code=proof["code"]).json()
+        assert result["ok"] and result["claims"] == {"age_over_18": True}
+        body = cbor2.loads(unpack("PQP1:", proof["code"])[0])
+        seen += [body["id"], body["holder"], *body["digests"]]
+    assert len(set(seen)) == 10 * 7  # no number, key or hash was ever shown twice
+
+    assert "No unused IDs" in p.proof().json()["detail"]  # refuses, rather than reusing one
+    assert p.post("wallet", "/refill").status_code == 503
+    assert p.post("shop", "/update").status_code == 503
+    assert p.get("shop", "/state") == before  # the saved list is still in use
 
 
-def test_codes_permits_and_cancellation(programs):
-    p = programs
+def test_codes_permits_and_cancellation(start):
+    p = start()
     assert p.post("shop", "/request", claims=["age_over_18"]).status_code == 409  # not set up yet
+    assert p.post("wallet", "/refill").status_code == 409
     person, shop = p.enrol_person(), p.enrol_shop()
 
     # Codes: wrong, already used, or meant for the other kind of program
@@ -108,22 +136,84 @@ def test_codes_permits_and_cancellation(programs):
         assert p.post(program, "/enrol", code=code).status_code == 403
     assert p.check()["ok"]  # the failed attempts did not damage the saved ID or permit
 
-    # The holder sees the office's name for the shop, and over-asking is refused
+    # The holder sees the office's name for the shop, and over-asking is refused at no cost
     request = p.post("shop", "/request", claims=["age_over_18"]).json()["code"]
     assert p.post("wallet", "/read", code=request).json() == {
         "shop": "City Cinema", "claims": ["age_over_18"]}
     greedy = p.post("shop", "/request", claims=["age_over_18", "name"]).json()["code"]
     assert "no permission" in p.post("wallet", "/read", code=greedy).json()["detail"]
     assert p.post("wallet", "/approve", code=greedy).status_code == 403
+    assert p.get("wallet", "/state")["left"] == 9
 
-    # A cancelled ID works until the shop updates its list, then stops
-    number = p.http.get(p.url("issuer", "/office/ids")).json()[0]["id"]
-    assert p.post("issuer", "/office/cancel", id=number).json()["cancelled"]
+    # Cancelling a person stops every one of their IDs, once the shop updates its list
+    account = p.get("issuer", "/office/people")[0]["account"]
+    assert p.post("issuer", "/office/cancel", account=account).json()["cancelled"]
     assert p.check()["ok"]
     assert p.post("shop", "/update").status_code == 200
-    assert p.check()["reason"] == "credential revoked"
+    assert [p.check()["reason"] for _ in range(8)] == ["credential revoked"] * 8
+    assert p.post("wallet", "/refill").status_code == 403
 
     # A new ID for a child is genuine, but the answer is no
     p.enrol_person(dob="2015-01-01")
     result = p.check()
     assert result["ok"] and not result["satisfied"]
+
+
+def test_everything_survives_a_restart(start, tmp_path):
+    p = start("correct horse")
+    p.enrol_person()
+    p.enrol_shop()
+    proof = p.proof().json()["code"]
+    assert p.post("shop", "/verify", code=proof).json()["ok"]
+    p.stop(*NAMES)
+
+    files = {f.name: f.read_bytes() for f in tmp_path.iterdir()}
+    assert sorted(files) == ["issuer.vault", "shop.vault", "wallet.vault"]
+    assert not any(secret in data for data in files.values() for secret in (b"Asha", b"2000-05-17", b"Cinema"))
+
+    # A wrong or missing password must not open the file, and must not replace it with a new one
+    for password, message in (("wrong", "Wrong password"), (None, "is locked")):
+        p.password = password
+        failed = p.launch("issuer", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        assert message in failed.communicate(timeout=20)[0] and failed.returncode != 0
+    assert files["issuer.vault"] == (tmp_path / "issuer.vault").read_bytes()
+
+    p.password = "correct horse"
+    p.start(*NAMES)
+    assert p.get("wallet", "/state")["left"] == 9  # the used ID did not come back
+    assert not p.post("shop", "/verify", code=proof).json()["ok"]
+    assert p.check()["ok"]
+    assert p.post("shop", "/update").status_code == 200  # same issuer key, higher list number
+    assert p.post("wallet", "/refill").json()["left"] == 10
+    assert p.check()["ok"]
+
+
+def test_only_the_enrolled_wallet_can_refill():
+    """Refills return personal details, so the issuer must know who is asking."""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from fastapi.testclient import TestClient
+
+    from services import issuer_app
+    from services.common import now, refill_message
+
+    http, owner, thief = TestClient(issuer_app.app), Ed25519PrivateKey.generate(), Ed25519PrivateKey.generate()
+    public = lambda key: key.public_key().public_bytes_raw().hex()
+    keys = [public(Ed25519PrivateKey.generate())]
+    person = {"name": "Asha", "dob": "2000-05-17", "state": "Goa"}
+
+    def redeem(account):
+        code = http.post("/office/person", json=person).json()["code"]
+        return http.post("/redeem/person", json={"code": code, "account": account, "keys": keys}).status_code
+
+    def refill(signer, sent, signed_keys=keys):
+        return http.post("/refill", json={
+            "account": public(owner), "keys": keys, "time": sent,
+            "signature": signer.sign(refill_message(sent, signed_keys)).hex()}).status_code
+
+    assert redeem("01" + "00" * 31) == 422          # known weak key: anyone could sign for it
+    assert redeem(public(owner)) == 200
+    assert redeem(public(owner)) == 409             # would hide the first IDs from the cancel button
+    assert refill(owner, now()) == 200
+    assert refill(thief, now()) == 403
+    assert refill(owner, now() - 120) == 403        # an old request, replayed
+    assert refill(owner, now(), ["00" * 32]) == 403  # keys swapped after signing

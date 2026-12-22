@@ -12,6 +12,8 @@ import segno
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
+from proofqr.codec import dumps
+
 ISSUER_URL = os.environ.get("PROOFQR_ISSUER", "http://127.0.0.1:8001")
 STATIC = Path(__file__).parent / "static"
 
@@ -24,6 +26,14 @@ class Code(BaseModel):
 
 class Ask(BaseModel):
     claims: list[Claim] = Field(min_length=1, max_length=5)
+
+
+REFILL_LABEL = b"proofqr/refill/v1\0"
+
+
+def refill_message(time_sent: int, keys: list[str]) -> bytes:
+    """What a wallet signs to ask for more IDs, so nobody else can collect them."""
+    return REFILL_LABEL + dumps([time_sent, keys])
 
 
 def now() -> int:
