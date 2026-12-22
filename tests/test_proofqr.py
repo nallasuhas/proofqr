@@ -33,7 +33,7 @@ def world():
 
 
 def rebuild(code, **changes):
-    parts = dict(zip(["body", "isig", "disclosed", "hsig"], unpack("PQP1:", code)))
+    parts = dict(zip(["body", "isig", "disclosed", "nonce", "hsig"], unpack("PQP1:", code)))
     parts.update(changes)
     return pack("PQP1:", list(parts.values()))
 
@@ -112,8 +112,10 @@ def test_proof_for_one_verifier_fails_at_another(world):
     issuer, wallet, shop = world
     other = open_shop(issuer, "Other Shop")
     other.load_revocations(*issuer.revocation_list(NOW))
-    other.request(["age_over_18"], NOW)
-    assert not other.verify(wallet.present(shop.request(["age_over_18"], NOW), NOW), NOW).ok
+    code = wallet.present(shop.request(["age_over_18"], NOW), NOW)
+    assert other.verify(code, NOW).reason == "request is unknown or already used"
+    other._pending = dict(shop._pending)  # even with the same open request, the shop's name differs
+    assert other.verify(code, NOW).reason == "not signed by this ID's holder"
 
 
 def test_changed_claim_fails_even_when_holder_signs_it(world):
@@ -204,6 +206,16 @@ def test_shop_clock_cannot_go_back_before_its_newest_list(world):
     shop.load_revocations(*issuer.revocation_list(NOW + 40 * 86400))  # the ID has expired by now
     result = shop.verify(wallet.present(shop.request(["age_over_18"], NOW), NOW), NOW)
     assert result.reason == "shop clock is behind the newest revocation list"
+
+
+def test_many_open_requests_do_not_slow_a_check(world, monkeypatch):
+    import proofqr.verifier as module
+    _, wallet, shop = world
+    for _ in range(500):
+        shop.request(["age_over_18"], NOW)
+    code, tried, original = wallet.present(shop.request(["age_over_18"], NOW), NOW), [], module.proof_message
+    monkeypatch.setattr(module, "proof_message", lambda *a: tried.append(1) or original(*a))
+    assert shop.verify(code, NOW).ok and len(tried) == 1
 
 
 def test_swapped_disclosure_fails(world):

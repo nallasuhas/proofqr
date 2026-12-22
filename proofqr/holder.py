@@ -74,4 +74,4 @@ class Wallet:
         disclosed = dumps([cred.disclosures[c] for c in request["claims"]])
         signature = self._key.sign(
             proof_message(request["aud"], request["nonce"], cred.body, disclosed))
-        return pack("PQP1:", [cred.body, cred.signature, disclosed, signature])
+        return pack("PQP1:", [cred.body, cred.signature, disclosed, request["nonce"], signature])

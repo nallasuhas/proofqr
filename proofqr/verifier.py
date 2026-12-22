@@ -67,7 +67,7 @@ class Verifier:
 
     def _check(self, text: str, now: int) -> dict:
         try:
-            body, issuer_sig, disclosed, holder_sig = unpack("PQP1:", text)
+            body, issuer_sig, disclosed, nonce, holder_sig = unpack("PQP1:", text)
         except ValueError as exc:
             raise Rejected("unreadable code") from exc
 
@@ -89,17 +89,16 @@ class Verifier:
             raise Rejected("credential revoked")
 
         # 3. Is the real holder answering one of my live challenges?
-        holder_key = Ed25519PublicKey.from_public_bytes(card["holder"])
-        for nonce, (wanted, expires) in self._pending.items():
-            try:
-                holder_key.verify(holder_sig, proof_message(self.name, nonce, body, disclosed))
-                break
-            except InvalidSignature:
-                continue
-        else:
-            raise Rejected("holder proof does not match a live request")
+        if nonce not in self._pending:
+            raise Rejected("request is unknown or already used")
+        wanted, expires = self._pending[nonce]
         if now > expires:
             raise Rejected("request expired")
+        try:
+            Ed25519PublicKey.from_public_bytes(card["holder"]).verify(
+                holder_sig, proof_message(self.name, nonce, body, disclosed))
+        except InvalidSignature:
+            raise Rejected("not signed by this ID's holder") from None
 
         # 4. Is every revealed claim one the issuer signed, and exactly what I asked for?
         claims = {}
