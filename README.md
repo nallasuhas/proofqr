@@ -1,0 +1,56 @@
+# ProofQR
+
+Prove one fact from a signed ID, such as "over 18", without revealing the rest. The verifier works offline, using a pinned issuer key and a cached revocation list.
+
+This is a learning project using made-up data. It is not connected to Aadhaar or UIDAI and has not had a security review.
+
+## Run it
+
+```bash
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -r requirements-dev.txt
+python -m uvicorn app:app --reload
+```
+
+Open http://127.0.0.1:8000, then:
+
+```bash
+python -m pytest -q --cov=proofqr --cov=app --cov-branch
+python benchmark.py
+```
+
+## How it works
+
+1. **Issue.** The issuer turns each claim into `SHA-256(salt, name, value)` and signs the list of hashes with Ed25519. The ID also contains the holder's public key.
+2. **Register.** The issuer signs a permit for each verifier: its name, its public key and the only claims it may ask for.
+3. **Request.** The verifier shows a signed QR with its permit, the claims it wants and a random one-time number (nonce).
+4. **Present.** The wallet refuses if the permit is fake or expired, or the request goes beyond it. Otherwise, once the holder approves, it reveals only those claims with their salts, and signs the verifier's name, the nonce, the ID and the revealed claims.
+5. **Verify.** The verifier checks the issuer's signature, expiry, revocation, the holder's signature, and that each claim matches a signed hash.
+
+The structure follows the same idea as SD-JWT selective disclosure, in a compact QR format (CBOR, zlib, base45). It does not implement that standard.
+
+## Attacks covered by tests
+
+| Attack | What stops it |
+|---|---|
+| Edit a claim | The hash is not in the signed list |
+| Forge an ID | The issuer's signature fails |
+| Reuse an old QR | The nonce works once |
+| Use a proof at another shop | The verifier's name is signed |
+| Use a stolen ID file | The holder's private key is missing |
+| Use a cancelled ID | Signed revocation list |
+| Block revocation updates | An out-of-date list causes rejection |
+| Pretend to be a registered shop | The permit needs the issuer's signature, and the request needs the shop's key |
+| Ask for more than allowed | The wallet compares the request with the permit |
+| Guess hidden claims | A random 128-bit salt per claim |
+
+## Limitations
+
+- **Linkable:** the same ID signature appears in every proof, so verifiers who compare records can link visits. Issuing batches of single-use IDs would reduce this.
+- **Proves key possession, not who is present:** someone who lends their unlocked phone can pass.
+- **Relay is still possible:** permits stop a shop from faking its name, but someone could show the holder a real request copied live from another shop. The holder must check that the name on screen matches where they are.
+- **Permits cannot be cancelled early:** they last 30 days here, so a misbehaving shop keeps its permit until it expires.
+- **Revocation is only as fresh as the cached list:** up to 24 hours here.
+- **Age claims are fixed at issue:** an ID issued just before an 18th birthday needs reissuing.
+- **Demo only:** keys live in memory, and all three roles run in one process.

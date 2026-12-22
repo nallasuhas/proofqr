@@ -1,0 +1,289 @@
+from datetime import date, datetime, timezone
+
+import cbor2
+import pytest
+
+from proofqr.codec import dumps, pack, unpack
+from proofqr.holder import Wallet
+from proofqr.issuer import Issuer, age_on
+from proofqr.verifier import Verifier
+
+NOW = int(datetime(2026, 12, 23, tzinfo=timezone.utc).timestamp())
+
+
+ALL = ["name", "date_of_birth", "state", "age_over_18", "age_over_60"]
+
+
+def open_shop(issuer, name, claims=ALL, now=NOW):
+    """A shop whose permit was signed by the given issuer."""
+    shop = Verifier(name, issuer.public_key)
+    shop.permit = issuer.register(name, shop.public_bytes, claims, now)
+    return shop
+
+
+@pytest.fixture
+def world():
+    issuer = Issuer()
+    wallet = Wallet(issuer.public_key)
+    wallet.credential = issuer.issue("Asha Rao", date(2000, 5, 17), "Karnataka",
+                                     wallet.public_bytes, NOW)
+    shop = open_shop(issuer, "City Cinema")
+    shop.load_revocations(*issuer.revocation_list(NOW))
+    return issuer, wallet, shop
+
+
+def rebuild(code, **changes):
+    parts = dict(zip(["body", "isig", "disclosed", "hsig"], unpack("PQP1:", code)))
+    parts.update(changes)
+    return pack("PQP1:", list(parts.values()))
+
+
+def test_reveals_only_what_was_asked(world):
+    _, wallet, shop = world
+    code = wallet.present(shop.request(["age_over_18"], NOW), NOW)
+    result = shop.verify(code, NOW)
+    assert result.ok and result.claims == {"age_over_18": True}
+    raw = b"".join(unpack("PQP1:", code))
+    for secret in (b"Asha", b"2000-05-17", b"Karnataka"):
+        assert secret not in raw
+
+
+def test_all_claims_can_be_shared(world):
+    _, wallet, shop = world
+    wanted = ["name", "date_of_birth", "state", "age_over_18", "age_over_60"]
+    result = shop.verify(wallet.present(shop.request(wanted, NOW), NOW), NOW)
+    assert result.ok and result.claims["name"] == "Asha Rao"
+    assert result.claims["age_over_60"] is False
+
+
+@pytest.mark.parametrize("today,age", [(date(2026, 5, 16), 17), (date(2026, 5, 17), 18)])
+def test_age_changes_on_the_birthday(today, age):
+    assert age_on(date(2008, 5, 17), today) == age
+
+
+def test_minor_is_reported_false(world):
+    issuer, wallet, shop = world
+    wallet.credential = issuer.issue("Minor", date(2015, 1, 1), "Goa", wallet.public_bytes, NOW)
+    result = shop.verify(wallet.present(shop.request(["age_over_18"], NOW), NOW), NOW)
+    assert result.ok and result.claims == {"age_over_18": False}
+
+
+def test_future_birth_date_rejected(world):
+    with pytest.raises(ValueError):
+        world[0].issue("X", date(2030, 1, 1), "Goa", world[1].public_bytes, NOW)
+
+
+# --- attacks ---------------------------------------------------------------
+
+def test_replay_fails(world):
+    _, wallet, shop = world
+    code = wallet.present(shop.request(["age_over_18"], NOW), NOW)
+    assert shop.verify(code, NOW).ok
+    assert not shop.verify(code, NOW).ok
+
+
+def test_proof_for_one_verifier_fails_at_another(world):
+    issuer, wallet, shop = world
+    other = open_shop(issuer, "Other Shop")
+    other.load_revocations(*issuer.revocation_list(NOW))
+    other.request(["age_over_18"], NOW)
+    assert not other.verify(wallet.present(shop.request(["age_over_18"], NOW), NOW), NOW).ok
+
+
+def test_changed_claim_fails_even_when_holder_signs_it(world):
+    issuer, wallet, shop = world
+    wallet.credential = issuer.issue("Minor", date(2015, 1, 1), "Goa", wallet.public_bytes, NOW)
+    wallet.credential.disclosures["age_over_18"][2] = True
+    result = shop.verify(wallet.present(shop.request(["age_over_18"], NOW), NOW), NOW)
+    assert result.reason == "claim was not signed by the issuer"
+
+
+def test_fake_issuer_fails(world):
+    _, wallet, shop = world
+    wallet.credential = Issuer().issue("Fake", date(1990, 1, 1), "Goa", wallet.public_bytes, NOW)
+    result = shop.verify(wallet.present(shop.request(["age_over_18"], NOW), NOW), NOW)
+    assert result.reason == "not signed by the trusted issuer"
+
+
+def test_stolen_credential_without_the_key_fails(world):
+    issuer, wallet, shop = world
+    thief = Wallet(issuer.public_key)
+    thief.credential = wallet.credential
+    assert not shop.verify(thief.present(shop.request(["age_over_18"], NOW), NOW), NOW).ok
+
+
+def test_revoked_credential_fails(world):
+    issuer, wallet, shop = world
+    issuer.revoke(wallet.credential.cred_id)
+    shop.load_revocations(*issuer.revocation_list(NOW + 1))
+    result = shop.verify(wallet.present(shop.request(["age_over_18"], NOW + 1), NOW + 1), NOW + 1)
+    assert result.reason == "credential revoked"
+
+
+def test_old_revocation_list_cannot_replace_a_new_one(world):
+    issuer, _, shop = world
+    old = issuer.revocation_list(NOW)
+    shop.load_revocations(*issuer.revocation_list(NOW + 10))
+    with pytest.raises(ValueError):
+        shop.load_revocations(*old)
+
+
+def test_fake_revocation_list_fails(world):
+    with pytest.raises(Exception):
+        world[2].load_revocations(*Issuer().revocation_list(NOW))
+
+
+def test_missing_or_stale_revocation_list_fails_closed(world):
+    issuer, wallet, shop = world
+    fresh = open_shop(issuer, "New Shop")
+    assert not fresh.verify(wallet.present(fresh.request(["age_over_18"], NOW), NOW), NOW).ok
+    later = NOW + 2 * 86400
+    result = shop.verify(wallet.present(shop.request(["age_over_18"], later), later), later)
+    assert result.reason == "revocation list missing or out of date"
+
+
+def test_expired_credential_and_request_fail(world):
+    issuer, wallet, shop = world
+    code = wallet.present(shop.request(["age_over_18"], NOW), NOW)
+    assert shop.verify(code, NOW + 121).reason == "request expired"
+    later = NOW + 31 * 86400
+    shop.permit = issuer.register(shop.name, shop.public_bytes, ALL, later)  # shop renewed its permit
+    shop.load_revocations(*issuer.revocation_list(later))
+    result = shop.verify(wallet.present(shop.request(["age_over_18"], later), later), later)
+    assert result.reason == "credential expired or not yet valid"
+
+
+def test_swapped_disclosure_fails(world):
+    _, wallet, shop = world
+    code = wallet.present(shop.request(["age_over_18"], NOW), NOW)
+    swapped = rebuild(code, disclosed=dumps([wallet.credential.disclosures["age_over_60"]]))
+    assert not shop.verify(swapped, NOW).ok
+
+
+def test_every_single_bit_flip_is_rejected(world):
+    _, wallet, shop = world
+    code = wallet.present(shop.request(["age_over_18"], NOW), NOW)
+    raw = dumps(unpack("PQP1:", code))
+    accepted = 0
+    for bit in range(len(raw) * 8):
+        damaged = bytearray(raw)
+        damaged[bit // 8] ^= 1 << (bit % 8)
+        try:
+            obj = cbor2.loads(bytes(damaged))
+            accepted += shop.verify(pack("PQP1:", obj), NOW).ok
+        except Exception:
+            pass  # could not even be decoded or re-encoded
+    assert accepted == 0
+    assert shop.verify(code, NOW).ok  # the untouched one still works
+
+
+@pytest.mark.parametrize("junk", ["", "hello", "PQP1:", "PQP1:!!!!", "PQP1:" + "A" * 5000, None])
+def test_junk_is_rejected_without_crashing(world, junk):
+    assert not world[2].verify(junk, NOW).ok
+
+
+def test_decompression_bomb_is_rejected(world):
+    assert not world[2].verify(pack("PQP1:", [b"\0" * 1_000_000] * 4), NOW).ok
+
+
+def test_qr_image_round_trip(world, tmp_path):
+    cv2 = pytest.importorskip("cv2")
+    import segno
+    _, wallet, shop = world
+    code = wallet.present(shop.request(["age_over_18"], NOW), NOW)
+    path = str(tmp_path / "p.png")
+    segno.make(code, error="l", micro=False).save(path, scale=8, border=4)
+    # The plain QRCodeDetector fails to read about 1 in 100 valid codes, so use the ArUco-based one.
+    text, _, _ = cv2.QRCodeDetectorAruco().detectAndDecode(cv2.imread(path))
+    assert text == code and shop.verify(text, NOW).ok
+
+
+# --- shop permits: the wallet protects the holder ---------------------------
+
+def refusal(wallet, request, now=NOW):
+    """The wallet must refuse to answer; returns its reason."""
+    with pytest.raises(ValueError) as error:
+        wallet.present(request, now)
+    return str(error.value)
+
+
+def test_wallet_shows_the_name_from_the_permit(world):
+    _, wallet, shop = world
+    shop.name = "Income Tax Office"  # a shop cannot rename itself
+    assert wallet.read_request(shop.request(["age_over_18"], NOW), NOW)["aud"] == "City Cinema"
+
+
+def test_shop_asking_for_too_much_is_refused(world):
+    issuer, wallet, _ = world
+    cinema = open_shop(issuer, "Small Cinema", ["age_over_18"])
+    assert "no permission to ask for: name" in refusal(
+        wallet, cinema.request(["age_over_18", "name"], NOW))
+    wallet.present(cinema.request(["age_over_18"], NOW), NOW)  # the permitted question still works
+
+
+def test_shop_with_home_made_permit_is_refused(world):
+    issuer, wallet, _ = world
+    fake = Verifier("City Cinema", issuer.public_key)
+    fake.permit = Issuer().register("City Cinema", fake.public_bytes, ALL, NOW)
+    assert "not registered" in refusal(wallet, fake.request(["name"], NOW))
+
+
+def test_copied_permit_is_useless_without_the_shop_key(world):
+    issuer, wallet, shop = world
+    fake = Verifier("City Cinema", issuer.public_key)
+    fake.permit = shop.permit
+    assert "not registered" in refusal(wallet, fake.request(["name"], NOW))
+
+
+def test_expired_permit_is_refused(world):
+    _, wallet, shop = world
+    later = NOW + 30 * 86400
+    assert "permit expired" in refusal(wallet, shop.request(["age_over_18"], later), later)
+
+
+def test_shop_without_permit_cannot_make_a_request(world):
+    with pytest.raises(ValueError):
+        Verifier("No Permit", world[0].public_key).request(["age_over_18"], NOW)
+
+
+def test_every_single_bit_flip_in_a_request_is_refused(world):
+    _, wallet, shop = world
+    raw = dumps(unpack("PQR1:", shop.request(["age_over_18"], NOW)))
+    checked = 0
+    for bit in range(len(raw) * 8):
+        damaged = bytearray(raw)
+        damaged[bit // 8] ^= 1 << (bit % 8)
+        try:
+            code = pack("PQR1:", cbor2.loads(bytes(damaged)))
+        except Exception:
+            continue  # could not even be decoded or re-encoded
+        refusal(wallet, code)
+        checked += 1
+    assert checked > 1000
+
+
+@pytest.mark.parametrize("junk", ["", "hello", "PQR1:", "PQR1:!!!!", "PQP1:ABC", None])
+def test_junk_request_is_refused_cleanly(world, junk):
+    refusal(world[1], junk)
+
+
+def test_web_demo_flow_and_attacks():
+    from fastapi.testclient import TestClient
+    from app import app
+    with TestClient(app) as client:
+        assert client.get("/").status_code == 200
+        r = client.post("/api/issue", json={"name": "Asha", "dob": "2000-05-17", "state": "Goa"})
+        assert r.status_code == 200
+        r = client.post("/api/request", json={"claims": ["age_over_18"]}).json()
+        assert r["claims"] == ["age_over_18"]
+        p = client.post("/api/present").json()
+        v = client.post("/api/verify", json={"code": p["code"]}).json()
+        assert v["ok"] and v["claims"] == {"age_over_18": True}
+        for attack in ("replay", "change_age", "fake_issuer", "stolen_card", "revoked",
+                       "fake_shop", "greedy_shop"):
+            r = client.post(f"/api/attack/{attack}").json()
+            assert r["ok"] is False, attack
+        r = client.post("/api/request", json={"claims": ["name"]}).json()
+        assert "no permission" in r["refused"]
+        assert client.post("/api/present").status_code == 403
+        assert client.post("/api/issue", json={"name": "A", "dob": "x", "state": "G"}).status_code == 422

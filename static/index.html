@@ -1,0 +1,39 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ProofQR demo</title>
+<style>
+:root{--ink:#17212b;--mut:#5b6875;--line:#d5dce3;--acc:#0b5cad;--ok:#13733f;--bad:#b3261e}
+*{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,sans-serif;color:var(--ink);background:#f4f6f8}
+main{max-width:1120px;margin:auto;padding:32px 20px}h1{margin:0;font-size:30px}h2{font-size:18px;margin:0 0 12px}
+.sub{color:var(--mut);margin:4px 0 24px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+section{background:#fff;border:1px solid var(--line);border-radius:10px;padding:20px;min-width:0}
+label{display:block;margin:8px 0}input:not([type=checkbox]){width:100%;padding:9px;border:1px solid #8b98a5;border-radius:6px;font:inherit}
+button{font:inherit;font-weight:600;padding:10px 14px;border:1px solid var(--acc);border-radius:6px;background:var(--acc);color:#fff;cursor:pointer;margin-top:10px}
+button.alt{background:#fff;color:var(--acc)}button:disabled{opacity:.45;cursor:default}
+img{display:block;width:100%;max-width:260px;margin:12px auto}.box{margin-top:12px;padding:12px;border-radius:6px;background:#eef2f6;overflow-wrap:anywhere}
+.ok{background:#e5f4eb;color:var(--ok)}.bad{background:#fbe9e7;color:var(--bad)}.row{display:flex;flex-wrap:wrap;gap:8px}small{color:var(--mut)}
+</style>
+<main><h1>ProofQR</h1><p class="sub">Prove one fact from a signed ID without handing over the rest. Demo data only; do not enter real ID details.</p>
+<div class="grid">
+<section><h2>1. Issuer signs an ID</h2>
+<label>Name<input id="name" value="Asha Rao"></label><label>Date of birth<input id="dob" type="date" value="2000-05-17"></label>
+<label>State<input id="st" value="Karnataka"></label><button id="issue">Issue ID</button><div id="card"></div></section>
+<section><h2>2. Cinema asks a question</h2><small>Its permit covers Over 18 and Over 60. Tick anything else and the wallet refuses.</small><div id="claims"></div><button id="ask" disabled>Create request</button><div id="req"></div></section>
+<section><h2>3. Holder approves</h2><p id="consent">Waiting for a request.</p><button id="share" disabled>Approve and share</button><div id="pres"></div></section>
+<section><h2>4. Cinema checks it</h2><button id="check" disabled>Verify</button><div id="res" aria-live="polite"></div></section>
+</div>
+<section style="margin-top:16px"><h2>Try to cheat</h2><div class="row" id="att"></div><div id="ares" aria-live="polite"></div></section></main>
+<script>
+const $=i=>document.getElementById(i),L={age_over_18:"Over 18",age_over_60:"Over 60",name:"Name",date_of_birth:"Date of birth",state:"State"};
+const show=v=>v===true?"Yes":v===false?"No":v;let code="";
+for(const k in L){const l=document.createElement("label"),c=document.createElement("input");c.type="checkbox";c.value=k;c.checked=k==="age_over_18";l.append(c," "+L[k]);$("claims").append(l)}
+async function post(u,b){const r=await fetch(u,{method:"POST",headers:{"Content-Type":"application/json"},body:b?JSON.stringify(b):undefined});const j=await r.json();if(!r.ok)throw Error(typeof j.detail==="string"?j.detail:"Please check the details entered.");return j}
+function box(id,t,c=""){const d=document.createElement("div");d.className="box "+c;d.textContent=t;$(id).replaceChildren(d)}
+function pic(id,src,alt,t){box(id,t);const i=new Image();i.src=src;i.alt=alt;$(id).prepend(i)}
+const list=o=>Object.entries(o).map(([k,v])=>L[k]+": "+show(v)).join(" · ");
+function on(id,f,err){$(id).onclick=async()=>{try{await f()}catch(e){box(err,e.message,"bad")}}}
+on("issue",async()=>{const r=await post("/api/issue",{name:$("name").value,dob:$("dob").value,state:$("st").value});box("card","In the wallet: "+list(r.claims));$("ask").disabled=false;$("share").disabled=$("check").disabled=true;for(const i of["req","pres","res"])$(i).replaceChildren();$("consent").textContent="Waiting for a request."},"card");
+on("ask",async()=>{const c=[...document.querySelectorAll("#claims input:checked")].map(x=>x.value);if(!c.length)throw Error("Choose at least one item.");const r=await post("/api/request",{claims:c});pic("req",r.qr,"Request QR code","Valid once, for 2 minutes");if(r.refused)box("consent","Wallet refused: "+r.refused,"bad");else $("consent").textContent=r.shop+" (registered) wants: "+c.map(x=>L[x]).join(", ");$("share").disabled=!!r.refused;$("check").disabled=true;$("pres").replaceChildren();$("res").replaceChildren()},"req");
+on("share",async()=>{const r=await post("/api/present");code=r.code;pic("pres",r.qr,"Proof QR code",r.chars+" characters");$("check").disabled=false},"pres");
+on("check",async()=>{const r=await post("/api/verify",{code});box("res",r.ok?"Verified in "+r.ms+" ms. The cinema learned: "+list(r.claims):"Rejected: "+r.reason,r.ok?"ok":"bad")},"res");
+for(const[k,t]of Object.entries({replay:"Reuse an old QR",change_age:"Minor edits their age",fake_issuer:"Forge an ID",stolen_card:"Use a stolen ID",revoked:"Use a cancelled ID",fake_shop:"Pretend to be the cinema",greedy_shop:"Cinema asks for too much"})){const b=document.createElement("button");b.className="alt";b.textContent=t;b.onclick=async()=>{try{const r=await post("/api/attack/"+k);box("ares",t+": "+(r.ok?"ACCEPTED":"rejected, "+r.reason),r.ok?"bad":"ok")}catch(e){box("ares",e.message,"bad")}};$("att").append(b)}
+</script></html>

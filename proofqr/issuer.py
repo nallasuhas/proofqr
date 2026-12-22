@@ -1,0 +1,69 @@
+"""Issuer: signs IDs (salted hashes of each claim) and shop permits. Not needed online afterwards."""
+import hashlib
+import os
+from dataclasses import dataclass
+from datetime import date, datetime, timezone
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+
+from .codec import dumps
+
+# A different label per message type, so one signature can't be reused as another.
+CRED_LABEL = b"proofqr/credential/v1\0"
+LIST_LABEL = b"proofqr/revocations/v1\0"
+PERMIT_LABEL = b"proofqr/permit/v1\0"
+
+
+def digest(disclosure) -> bytes:
+    """Hash of [salt, name, value]. The salt stops guessing of small values like a birth date."""
+    return hashlib.sha256(dumps(disclosure)).digest()
+
+
+def age_on(dob: date, today: date) -> int:
+    return today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
+
+
+@dataclass
+class Credential:
+    body: bytes          # exact bytes that were signed
+    signature: bytes
+    disclosures: dict    # claim name -> [salt, name, value]; stays with the holder
+    cred_id: bytes
+
+
+class Issuer:
+    def __init__(self):
+        self._key = Ed25519PrivateKey.generate()
+        self.public_key: Ed25519PublicKey = self._key.public_key()
+        self._revoked: set[bytes] = set()
+
+    def issue(self, name: str, dob: date, state: str, holder_public: bytes, now: int,
+              valid_for: int = 30 * 86400) -> Credential:
+        today = datetime.fromtimestamp(now, timezone.utc).date()
+        if dob > today:
+            raise ValueError("date of birth is in the future")
+        age = age_on(dob, today)
+        claims = {"name": name, "date_of_birth": dob.isoformat(), "state": state,
+                  "age_over_18": age >= 18, "age_over_60": age >= 60}
+        disclosures = {k: [os.urandom(16), k, v] for k, v in claims.items()}
+        cred_id = os.urandom(16)
+        body = dumps({
+            "id": cred_id, "iat": now, "exp": now + valid_for, "holder": holder_public,
+            # Sorted, so position does not hint at which claim a hash belongs to.
+            "digests": sorted(digest(d) for d in disclosures.values()),
+        })
+        return Credential(body, self._key.sign(CRED_LABEL + body), disclosures, cred_id)
+
+    def register(self, name: str, verifier_public: bytes, claims: list[str], now: int,
+                 valid_for: int = 30 * 86400) -> tuple[bytes, bytes]:
+        """A permit: this shop, holding this key, may ask for these claims and no others."""
+        body = dumps({"name": name, "key": verifier_public, "claims": sorted(claims),
+                      "iat": now, "exp": now + valid_for})
+        return body, self._key.sign(PERMIT_LABEL + body)
+
+    def revoke(self, cred_id: bytes) -> None:
+        self._revoked.add(cred_id)
+
+    def revocation_list(self, now: int, valid_for: int = 86400) -> tuple[bytes, bytes]:
+        body = dumps({"iat": now, "exp": now + valid_for, "revoked": sorted(self._revoked)})
+        return body, self._key.sign(LIST_LABEL + body)

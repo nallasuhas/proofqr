@@ -1,0 +1,6 @@
+cryptography
+cbor2
+base45
+segno
+fastapi
+uvicorn
