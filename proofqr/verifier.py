@@ -41,7 +41,7 @@ class Verifier:
     def load_revocations(self, body: bytes, signature: bytes) -> None:
         self._issuer_key.verify(signature, LIST_LABEL + body)
         new = cbor2.loads(body)
-        if self._revocations and new["iat"] < self._revocations["iat"]:
+        if self._revocations and new["number"] < self._revocations["number"]:
             raise ValueError("older than the list already loaded")
         self._revocations = new
 

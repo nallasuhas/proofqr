@@ -45,6 +45,7 @@ The structure follows the same idea as SD-JWT selective disclosure, in a compact
 | Use a stolen ID file | The holder's private key is missing |
 | Use a cancelled ID | Signed revocation list |
 | Block revocation updates | An out-of-date list causes rejection |
+| Bring back an old revocation list | Lists are numbered, and the number can only go up |
 | Pretend to be a registered shop | The permit needs the issuer's signature, and the request needs the shop's key |
 | Ask for more than allowed | The wallet compares the request with the permit |
 | Ask for nothing, only to collect the ID number | The wallet refuses empty requests |

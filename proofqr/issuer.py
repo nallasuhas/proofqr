@@ -38,6 +38,7 @@ class Issuer:
         self._key = Ed25519PrivateKey.generate()
         self.public_key: Ed25519PublicKey = self._key.public_key()
         self._revoked: set[bytes] = set()
+        self._list_number = 0
 
     def issue(self, name: str, dob: date, state: str, holder_public: bytes, now: int,
               valid_for: int = 30 * 86400) -> Credential:
@@ -67,5 +68,7 @@ class Issuer:
         self._revoked.add(cred_id)
 
     def revocation_list(self, now: int, valid_for: int = 86400) -> tuple[bytes, bytes]:
-        body = dumps({"iat": now, "exp": now + valid_for, "revoked": sorted(self._revoked)})
+        self._list_number += 1  # only goes up, so an old list can never pass as a new one
+        body = dumps({"number": self._list_number, "iat": now, "exp": now + valid_for,
+                      "revoked": sorted(self._revoked)})
         return body, self._key.sign(LIST_LABEL + body)

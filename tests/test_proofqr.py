@@ -154,6 +154,19 @@ def test_old_revocation_list_cannot_replace_a_new_one(world):
         shop.load_revocations(*old)
 
 
+def test_list_order_does_not_depend_on_the_clock(world):
+    issuer, wallet, shop = world
+    old = issuer.revocation_list(NOW)
+    issuer.revoke(wallet.credential.cred_id)
+    shop.load_revocations(*issuer.revocation_list(NOW))  # same second, newer list
+    with pytest.raises(ValueError):
+        shop.load_revocations(*old)
+    shop.load_revocations(*issuer.revocation_list(NOW + 10**6))  # issuer clock was fast
+    shop.load_revocations(*issuer.revocation_list(NOW))          # corrected list still loads
+    result = shop.verify(wallet.present(shop.request(["age_over_18"], NOW), NOW), NOW)
+    assert result.reason == "credential revoked"
+
+
 def test_fake_revocation_list_fails(world):
     with pytest.raises(Exception):
         world[2].load_revocations(*Issuer().revocation_list(NOW))
