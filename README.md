@@ -56,7 +56,7 @@ The structure follows the same idea as SD-JWT selective disclosure, in a compact
 
 ## Limitations
 
-- **Linkable:** the same ID signature appears in every proof, so verifiers who compare records can link visits. Issuing batches of single-use IDs would reduce this.
+- **Linkable:** the same ID number, holder key and issuer signature appear in every proof, so verifiers who compare records can link visits. Issuing batches of single-use IDs, each with its own holder key, would reduce this.
 - **Proves key possession, not who is present:** someone who lends their unlocked phone can pass.
 - **Relay is still possible:** permits stop a shop from faking its name, but someone could show the holder a real request copied live from another shop. The holder must check that the name on screen matches where they are.
 - **Permits cannot be cancelled early:** they last 30 days here, so a misbehaving shop keeps its permit until it expires.
