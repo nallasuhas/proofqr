@@ -19,7 +19,6 @@ wallet = Wallet(issuer.public_key)
 verifier = Verifier("City Cinema", issuer.public_key)
 verifier.permit = issuer.register("City Cinema", verifier.public_bytes,
                                   ["age_over_18", "age_over_60"], int(time.time()))
-state: dict = {"request": None}
 
 Claim = Literal["name", "date_of_birth", "state", "age_over_18", "age_over_60"]
 
@@ -62,7 +61,6 @@ def issue(p: Person):
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     sync()
-    state["request"] = None
     return {"claims": {k: d[2] for k, d in wallet.credential.disclosures.items()}}
 
 
@@ -71,23 +69,24 @@ def request(a: Ask):
     if wallet.credential is None:
         raise HTTPException(409, "Issue an ID first")
     try:
-        state["request"] = verifier.request(a.claims, now())
+        code = verifier.request(a.claims, now())
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     try:
-        shop, refused = wallet.read_request(state["request"], now())["aud"], None
+        shop, refused = wallet.read_request(code, now())["aud"], None
     except ValueError as exc:
         shop, refused = None, str(exc)
-    return {"code": state["request"], "qr": qr(state["request"]), "claims": a.claims,
+    return {"code": code, "qr": qr(code), "claims": a.claims,
             "shop": shop, "refused": refused}
 
 
 @app.post("/api/present")
-def present():
-    if wallet.credential is None or state["request"] is None:
-        raise HTTPException(409, "Create a request first")
+def present(c: Code):
+    """The page sends back the exact request the holder saw, so a later one cannot replace it."""
+    if wallet.credential is None:
+        raise HTTPException(409, "Issue an ID first")
     try:
-        code = wallet.present(state["request"], now())
+        code = wallet.present(c.code, now())
     except ValueError as exc:
         raise HTTPException(403, f"Wallet refused: {exc}") from exc
     return {"code": code, "qr": qr(code), "chars": len(code)}

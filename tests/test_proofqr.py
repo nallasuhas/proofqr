@@ -294,13 +294,14 @@ def test_web_demo_flow_and_attacks():
         assert r.status_code == 200
         r = client.post("/api/request", json={"claims": ["age_over_18"]}).json()
         assert r["claims"] == ["age_over_18"]
-        p = client.post("/api/present").json()
+        p = client.post("/api/present", json={"code": r["code"]}).json()
         v = client.post("/api/verify", json={"code": p["code"]}).json()
         assert v["ok"] and v["satisfied"] and v["claims"] == {"age_over_18": True}
         client.post("/api/issue", json={"name": "Child", "dob": f"{date.today().year - 10}-01-01",
                                         "state": "Goa"})
-        client.post("/api/request", json={"claims": ["age_over_18"]})
-        v = client.post("/api/verify", json=client.post("/api/present").json()).json()
+        r = client.post("/api/request", json={"claims": ["age_over_18"]}).json()
+        p = client.post("/api/present", json={"code": r["code"]}).json()
+        v = client.post("/api/verify", json={"code": p["code"]}).json()
         assert v["ok"] and not v["satisfied"]
         for attack in ("replay", "change_age", "fake_issuer", "stolen_card", "revoked",
                        "fake_shop", "greedy_shop"):
@@ -308,5 +309,18 @@ def test_web_demo_flow_and_attacks():
             assert r["ok"] is False, attack
         r = client.post("/api/request", json={"claims": ["name"]}).json()
         assert "no permission" in r["refused"]
-        assert client.post("/api/present").status_code == 403
+        assert client.post("/api/present", json={"code": r["code"]}).status_code == 403
         assert client.post("/api/issue", json={"name": "A", "dob": "x", "state": "G"}).status_code == 422
+
+
+def test_later_request_cannot_replace_the_one_the_holder_approved():
+    from fastapi.testclient import TestClient
+    from app import app
+    with TestClient(app) as client:
+        client.post("/api/issue", json={"name": "Asha", "dob": "2000-05-17", "state": "Goa"})
+        seen = client.post("/api/request", json={"claims": ["age_over_18"]}).json()
+        client.post("/api/request", json={"claims": ["age_over_18", "age_over_60"]})  # arrives later
+        p = client.post("/api/present", json={"code": seen["code"]}).json()
+        v = client.post("/api/verify", json={"code": p["code"]}).json()
+        assert v["ok"] and v["claims"] == {"age_over_18": True}
+        assert client.post("/api/present").status_code == 422  # must say which request

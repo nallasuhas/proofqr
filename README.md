@@ -47,6 +47,7 @@ The structure follows the same idea as SD-JWT selective disclosure, in a compact
 | Block revocation updates | An out-of-date list causes rejection |
 | Pretend to be a registered shop | The permit needs the issuer's signature, and the request needs the shop's key |
 | Ask for more than allowed | The wallet compares the request with the permit |
+| Swap the request after the holder approves | The wallet answers only the exact request that was shown |
 | Guess hidden claims | A random 128-bit salt per claim |
 
 ## Limitations
