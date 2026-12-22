@@ -7,7 +7,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, PastDate
 
 from proofqr.codec import dumps
-from proofqr.issuer import Issuer
+from proofqr.issuer import Credential, Issuer
 
 from .common import STATIC, Ask, now
 
@@ -18,6 +18,7 @@ issuer = Issuer()
 CODE_LIFETIME = 600
 codes: dict[str, tuple[str, dict, int]] = {}   # one-time code -> (kind, checked details, expiry)
 issued: dict[str, dict] = {}                   # ID number -> what the office sees
+cards: dict[str, Credential] = {}
 
 
 class Person(BaseModel):
@@ -75,7 +76,7 @@ def list_ids():
 def cancel(i: IdNumber):
     if i.id not in issued:
         raise HTTPException(404, "No such ID")
-    issuer.revoke(bytes.fromhex(i.id))
+    issuer.revoke(cards[i.id])
     issued[i.id]["cancelled"] = True
     return issued[i.id]
 
@@ -106,8 +107,9 @@ def redeem_person(r: Redeem):
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     number = card.cred_id.hex()
+    cards[number] = card
     issued[number] = {"id": number, "name": person["name"], "cancelled": False}
-    return cbor([card.body, card.signature, card.disclosures, card.cred_id])
+    return cbor([card.body, card.signature, card.disclosures, card.cred_id, card.expires])
 
 
 @app.post("/redeem/shop")

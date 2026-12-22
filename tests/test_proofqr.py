@@ -101,6 +101,16 @@ def test_bad_details_are_not_signed(world, name, dob, state):
         world[0].issue(name, dob, state, world[1].public_bytes, NOW)
 
 
+def test_wallet_notices_an_18th_birthday(world):
+    issuer, wallet, shop = world
+    wallet.credential = issuer.issue("Asha", date(2008, 12, 25), "Goa", wallet.public_bytes, NOW)
+    assert wallet.present(shop.request(["age_over_18"], NOW), NOW)
+    later = NOW + 3 * 86400
+    assert "get a new ID" in refusal(wallet, shop.request(["age_over_18"], later), later)
+    assert wallet.present(shop.request(["age_over_60"], later), later)  # this answer has not changed
+    assert cbor2.loads(wallet.credential.body)["exp"] == NOW + 30 * 86400  # shops see nothing unusual
+
+
 def test_future_birth_date_rejected(world):
     with pytest.raises(ValueError):
         world[0].issue("X", date(2030, 1, 1), "Goa", world[1].public_bytes, NOW)
@@ -149,10 +159,19 @@ def test_stolen_credential_without_the_key_fails(world):
 
 def test_revoked_credential_fails(world):
     issuer, wallet, shop = world
-    issuer.revoke(wallet.credential.cred_id)
+    issuer.revoke(wallet.credential)
     shop.load_revocations(*issuer.revocation_list(NOW + 1))
     result = shop.verify(wallet.present(shop.request(["age_over_18"], NOW + 1), NOW + 1), NOW + 1)
     assert result.reason == "credential revoked"
+
+
+def test_expired_ids_leave_the_revocation_list(world):
+    issuer, wallet, _ = world
+    card = wallet.credential
+    issuer.revoke(card)
+    count = lambda now: len(cbor2.loads(issuer.revocation_list(now)[0])["revoked"])
+    assert count(card.expires) == 1          # kept a little longer, in case a shop's clock is slow
+    assert count(card.expires + 86400) == 0
 
 
 def test_old_revocation_list_cannot_replace_a_new_one(world):
@@ -166,7 +185,7 @@ def test_old_revocation_list_cannot_replace_a_new_one(world):
 def test_list_order_does_not_depend_on_the_clock(world):
     issuer, wallet, shop = world
     old = issuer.revocation_list(NOW)
-    issuer.revoke(wallet.credential.cred_id)
+    issuer.revoke(wallet.credential)
     shop.load_revocations(*issuer.revocation_list(NOW))  # same second, newer list
     with pytest.raises(ValueError):
         shop.load_revocations(*old)

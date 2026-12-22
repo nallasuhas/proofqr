@@ -13,6 +13,7 @@ CRED_LABEL = b"proofqr/credential/v1\0"
 LIST_LABEL = b"proofqr/revocations/v1\0"
 PERMIT_LABEL = b"proofqr/permit/v1\0"
 
+DAY = 86400
 CLOCK_SLACK = 60  # seconds; offline phones and tills rarely agree exactly
 IST = timezone(timedelta(hours=5, minutes=30))  # birthdays start at midnight in India, not UTC
 
@@ -42,56 +43,63 @@ def age_on(dob: date, today: date) -> int:
     return today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
 
 
+def age_claims(dob: date, now: int) -> dict:
+    age = age_on(dob, datetime.fromtimestamp(now, IST).date())
+    return {"age_over_18": age >= 18, "age_over_60": age >= 60}
+
+
 @dataclass
 class Credential:
     body: bytes          # exact bytes that were signed
     signature: bytes
     disclosures: dict    # claim name -> [salt, name, value]; stays with the holder
     cred_id: bytes
+    expires: int
 
 
 class Issuer:
     def __init__(self):
         self._key = Ed25519PrivateKey.generate()
         self.public_key: Ed25519PublicKey = self._key.public_key()
-        self._revoked: set[bytes] = set()
+        self._revoked: dict[bytes, int] = {}   # ID number -> when that ID expires
         self._list_number = 0
 
     def issue(self, name: str, dob: date, state: str, holder_public: bytes, now: int,
-              valid_for: int = 30 * 86400) -> Credential:
+              valid_for: int = 30 * DAY) -> Credential:
         check_key(holder_public)
         today = datetime.fromtimestamp(now, IST).date()
         if dob > today:
             raise ValueError("date of birth is in the future")
-        age = age_on(dob, today)
-        if age > 130:
+        if age_on(dob, today) > 130:
             raise ValueError("date of birth is too long ago")
         name, state = name.strip(), state.strip()
         if not name or not state:
             raise ValueError("name and state cannot be blank")
         claims = {"name": name, "date_of_birth": dob.isoformat(), "state": state,
-                  "age_over_18": age >= 18, "age_over_60": age >= 60}
+                  **age_claims(dob, now)}
         disclosures = {k: [os.urandom(16), k, v] for k, v in claims.items()}
-        cred_id = os.urandom(16)
+        cred_id, expires = os.urandom(16), now + valid_for
         body = dumps({
-            "id": cred_id, "iat": now, "exp": now + valid_for, "holder": holder_public,
+            "id": cred_id, "iat": now, "exp": expires, "holder": holder_public,
             # Sorted, so position does not hint at which claim a hash belongs to.
             "digests": sorted(digest(d) for d in disclosures.values()),
         })
-        return Credential(body, self._key.sign(CRED_LABEL + body), disclosures, cred_id)
+        return Credential(body, self._key.sign(CRED_LABEL + body), disclosures, cred_id, expires)
 
     def register(self, name: str, verifier_public: bytes, claims: list[str], now: int,
-                 valid_for: int = 30 * 86400) -> tuple[bytes, bytes]:
+                 valid_for: int = 30 * DAY) -> tuple[bytes, bytes]:
         """A permit: this shop, holding this key, may ask for these claims and no others."""
         check_key(verifier_public)
         body = dumps({"name": name, "key": verifier_public, "claims": sorted(claims),
                       "iat": now, "exp": now + valid_for})
         return body, self._key.sign(PERMIT_LABEL + body)
 
-    def revoke(self, cred_id: bytes) -> None:
-        self._revoked.add(cred_id)
+    def revoke(self, card: Credential) -> None:
+        self._revoked[card.cred_id] = card.expires
 
-    def revocation_list(self, now: int, valid_for: int = 86400) -> tuple[bytes, bytes]:
+    def revocation_list(self, now: int, valid_for: int = DAY) -> tuple[bytes, bytes]:
+        # Shops refuse expired IDs anyway, so drop them a day later to keep the list short.
+        self._revoked = {i: exp for i, exp in self._revoked.items() if now < exp + DAY}
         self._list_number += 1  # only goes up, so an old list can never pass as a new one
         body = dumps({"number": self._list_number, "iat": now, "exp": now + valid_for,
                       "revoked": sorted(self._revoked)})

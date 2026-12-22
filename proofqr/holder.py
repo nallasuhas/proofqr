@@ -1,12 +1,13 @@
 """Holder wallet: refuses shops without a permit, then reveals only the claims asked for."""
 import hashlib
+from datetime import date
 
 import cbor2
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
 from .codec import dumps, pack, unpack
-from .issuer import CLOCK_SLACK, PERMIT_LABEL, Credential
+from .issuer import CLOCK_SLACK, PERMIT_LABEL, Credential, age_claims
 
 PROOF_LABEL = b"proofqr/presentation/v1\0"
 REQUEST_LABEL = b"proofqr/request/v1\0"
@@ -71,6 +72,10 @@ class Wallet:
         if missing:
             raise ValueError(f"credential has no claim: {missing[0]}")
         cred = self.credential
+        # Checked here, not by ending the ID early: shops see the expiry date, so that would leak it.
+        current = age_claims(date.fromisoformat(cred.disclosures["date_of_birth"][2]), now)
+        if any(current.get(c) and not cred.disclosures[c][2] for c in request["claims"]):
+            raise ValueError("you have had a birthday since this ID was issued, so get a new ID")
         disclosed = dumps([cred.disclosures[c] for c in request["claims"]])
         signature = self._key.sign(
             proof_message(request["aud"], request["nonce"], cred.body, disclosed))

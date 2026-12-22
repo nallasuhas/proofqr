@@ -99,7 +99,7 @@ def attack(kind: Literal["replay", "change_age", "fake_issuer", "stolen_card", "
         actor = Wallet(issuer.public_key)
         actor.credential = victim.credential
     elif kind == "revoked":
-        issuer.revoke(victim.credential.cred_id)
+        issuer.revoke(victim.credential)
         sync()
     shop, wanted = verifier, ["age_over_18"]
     if kind == "fake_shop":   # uses the real cinema's name, but its permit is home-made

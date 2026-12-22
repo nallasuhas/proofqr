@@ -79,5 +79,5 @@ The structure follows the same idea as SD-JWT selective disclosure, in a compact
 - **Permits cannot be cancelled early:** they last 30 days here, so a misbehaving shop keeps its permit until it expires.
 - **Revocation is only as fresh as the cached list:** up to 24 hours here.
 - **Clocks are only partly checked:** differences up to 60 seconds are allowed. A shop that stops receiving new lists could still have its clock set back.
-- **Age claims are fixed at issue:** an ID issued just before an 18th birthday needs reissuing.
+- **Age claims are fixed at issue:** after an 18th or 60th birthday the wallet notices and asks for a new ID, which needs the issuer.
 - **Demo only:** keys live in memory, so a restart loses them. The issuer's office page has no staff login, and the wallet and shop accept whatever issuer key they are given when they first enrol. The programs talk over plain HTTP on one computer.
