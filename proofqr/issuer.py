@@ -64,6 +64,11 @@ class Issuer:
         if dob > today:
             raise ValueError("date of birth is in the future")
         age = age_on(dob, today)
+        if age > 130:
+            raise ValueError("date of birth is too long ago")
+        name, state = name.strip(), state.strip()
+        if not name or not state:
+            raise ValueError("name and state cannot be blank")
         claims = {"name": name, "date_of_birth": dob.isoformat(), "state": state,
                   "age_over_18": age >= 18, "age_over_60": age >= 60}
         disclosures = {k: [os.urandom(16), k, v] for k, v in claims.items()}

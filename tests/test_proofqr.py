@@ -94,6 +94,13 @@ def test_rejected_proof_is_never_satisfied(world):
     assert not result.ok and not result.satisfied
 
 
+@pytest.mark.parametrize("name,dob,state", [
+    ("  ", date(2000, 1, 1), "Goa"), ("Asha", date(2000, 1, 1), " "), ("Asha", date(1, 1, 1), "Goa")])
+def test_bad_details_are_not_signed(world, name, dob, state):
+    with pytest.raises(ValueError):
+        world[0].issue(name, dob, state, world[1].public_bytes, NOW)
+
+
 def test_future_birth_date_rejected(world):
     with pytest.raises(ValueError):
         world[0].issue("X", date(2030, 1, 1), "Goa", world[1].public_bytes, NOW)
