@@ -4,7 +4,7 @@ import cbor2
 import pytest
 
 from proofqr.codec import dumps, pack, unpack
-from proofqr.holder import Wallet
+from proofqr.holder import REQUEST_LABEL, Wallet
 from proofqr.issuer import Issuer, age_on
 from proofqr.verifier import Verifier
 
@@ -251,6 +251,14 @@ def test_copied_permit_is_useless_without_the_shop_key(world):
     fake = Verifier("City Cinema", issuer.public_key)
     fake.permit = shop.permit
     assert "not registered" in refusal(wallet, fake.request(["name"], NOW))
+
+
+@pytest.mark.parametrize("claims", [
+    [], ["age_over_18", "age_over_18"], {"age_over_18": 1}, "age_over_18", [["age_over_18"]], None])
+def test_wallet_refuses_a_request_without_a_clear_question(world, claims):
+    _, wallet, shop = world  # signed by hand, since a dishonest shop would skip its own checks
+    body = dumps({"nonce": b"n" * 16, "claims": claims})
+    refusal(wallet, pack("PQR1:", [*shop.permit, body, shop._key.sign(REQUEST_LABEL + body)]))
 
 
 def test_expired_permit_is_refused(world):

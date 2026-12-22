@@ -49,13 +49,18 @@ class Wallet:
         Ed25519PublicKey.from_public_bytes(permit["key"]).verify(signature, REQUEST_LABEL + body)
         request = cbor2.loads(body)
 
-        # 3. Is it asking only for what the permit allows?
-        extra = [c for c in request["claims"] if c not in permit["claims"]]
+        # 3. Is it a real question? Even an empty answer carries the ID number, enough to track.
+        claims = request["claims"]
+        if not isinstance(claims, list) or not claims or len(set(claims)) != len(claims):
+            raise ValueError("request must ask for at least one claim, each once")
+
+        # 4. Is it asking only for what the permit allows?
+        extra = [c for c in claims if c not in permit["claims"]]
         if extra:
             raise ValueError(f"shop has no permission to ask for: {', '.join(extra)}")
 
         # The name comes from the permit, so a shop cannot choose what the holder sees.
-        return {"aud": permit["name"], "nonce": request["nonce"], "claims": request["claims"]}
+        return {"aud": permit["name"], "nonce": request["nonce"], "claims": claims}
 
     def present(self, request_qr: str, now: int) -> str:
         """Call only after the holder has approved the claims in the request."""
