@@ -2,7 +2,7 @@
 import hashlib
 import os
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
@@ -12,6 +12,8 @@ from .codec import dumps
 CRED_LABEL = b"proofqr/credential/v1\0"
 LIST_LABEL = b"proofqr/revocations/v1\0"
 PERMIT_LABEL = b"proofqr/permit/v1\0"
+
+IST = timezone(timedelta(hours=5, minutes=30))  # birthdays start at midnight in India, not UTC
 
 
 def digest(disclosure) -> bytes:
@@ -39,7 +41,7 @@ class Issuer:
 
     def issue(self, name: str, dob: date, state: str, holder_public: bytes, now: int,
               valid_for: int = 30 * 86400) -> Credential:
-        today = datetime.fromtimestamp(now, timezone.utc).date()
+        today = datetime.fromtimestamp(now, IST).date()
         if dob > today:
             raise ValueError("date of birth is in the future")
         age = age_on(dob, today)

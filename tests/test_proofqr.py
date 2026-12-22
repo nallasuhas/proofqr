@@ -61,6 +61,14 @@ def test_age_changes_on_the_birthday(today, age):
     assert age_on(date(2008, 5, 17), today) == age
 
 
+def test_age_uses_the_date_in_india(world):
+    issuer, wallet, _ = world
+    midnight = int(datetime(2026, 12, 22, 18, 30, tzinfo=timezone.utc).timestamp())  # 23 Dec, 00:00 IST
+    for now, adult in ((midnight - 1, False), (midnight, True)):
+        card = issuer.issue("Asha", date(2008, 12, 23), "Goa", wallet.public_bytes, now)
+        assert card.disclosures["age_over_18"][2] is adult
+
+
 def test_minor_is_reported_false(world):
     issuer, wallet, shop = world
     wallet.credential = issuer.issue("Minor", date(2015, 1, 1), "Goa", wallet.public_bytes, NOW)
